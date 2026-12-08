@@ -5,10 +5,49 @@ import type { AuthService } from "../../modules/authentication/auth-service.ts";
 import type { SessionStore } from "../../modules/sessions/store.ts";
 import type { LatencyTracker } from "../logging/latency-metrics.ts";
 
+export interface RealtimeSocket {
+  readyState: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+}
+
 export type TranscriptListener = (
   subject: string,
   event: Extract<CopilotEvent, { type: "transcript.delta" | "transcript.final" }>,
 ) => void;
+
+export class RealtimeHub {
+  private readonly socketsBySubject = new Map<string, Set<RealtimeSocket>>();
+
+  add(subject: string, socket: RealtimeSocket): void {
+    let set = this.socketsBySubject.get(subject);
+    if (!set) {
+      set = new Set();
+      this.socketsBySubject.set(subject, set);
+    }
+    set.add(socket);
+  }
+
+  remove(subject: string, socket: RealtimeSocket): void {
+    const set = this.socketsBySubject.get(subject);
+    if (!set) return;
+    set.delete(socket);
+    if (set.size === 0) {
+      this.socketsBySubject.delete(subject);
+    }
+  }
+
+  broadcast(subject: string, event: CopilotEvent): void {
+    const set = this.socketsBySubject.get(subject);
+    if (!set || set.size === 0) return;
+    const encoded = JSON.stringify(event);
+    for (const socket of set) {
+      if (socket.readyState === 1) {
+        socket.send(encoded);
+      }
+    }
+  }
+}
 
 function isValidTranscriptSegment(
   raw: unknown,
@@ -57,6 +96,7 @@ export function registerRealtimeGateway(
     authService: AuthService;
     sessions: SessionStore;
     latency: LatencyTracker;
+    hub: RealtimeHub;
     onTranscript?: TranscriptListener;
   },
 ): void {
@@ -79,6 +119,12 @@ export function registerRealtimeGateway(
         socket.close(1008, "Unauthorized");
         return;
       }
+
+      options.hub.add(subject, socket);
+
+      socket.on("close", () => {
+        options.hub.remove(subject, socket);
+      });
 
       socket.on("message", (rawData: Buffer | ArrayBuffer | Buffer[]) => {
         const startedAt = performance.now();
