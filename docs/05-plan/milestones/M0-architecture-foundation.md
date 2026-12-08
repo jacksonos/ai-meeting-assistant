@@ -25,11 +25,12 @@ related: [../../01-architecture/repo-structure.md, ../../02-api/contracts.md]
 
 ## Estado de verificación (2026-12-08)
 
-| Parte                                                                                          | Verificado                                                                                                            |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Node: contratos, lint, format, typecheck, tests, build; gateway arranca y responde a `/health` | ✅ en WSL                                                                                                             |
-| Rust: `copilot-desktop`, `copilot-contracts` (typify), clippy, fmt, tests                      | ⏳ pendiente: Rust no está instalado en WSL. Lo verifica la CI en `windows-latest` o una compilación local en Windows |
-| `pnpm dev:desktop` abre la ventana                                                             | ⏳ pendiente (Windows)                                                                                                |
-| CI en GitHub                                                                                   | ⏳ pendiente: el repo no tiene remoto                                                                                 |
+| Parte                                                                                                          | Verificado                                                                             |
+| -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Node: contratos, lint, format, typecheck, tests, build; gateway arranca y responde a `/health`                 | ✅ en WSL                                                                              |
+| Rust `copilot-contracts` (typify): build, tests, clippy `-D warnings`; `cargo fmt --all --check` del workspace | ✅ en WSL (Rust 1.100.1)                                                               |
+| Rust `copilot-desktop`: build, clippy, tests                                                                   | ⏳ pendiente: CI en `windows-latest` (en WSL faltan las bibliotecas de Linux de Tauri) |
+| `pnpm dev:desktop` abre la ventana                                                                             | ⏳ pendiente (Windows)                                                                 |
+| CI en GitHub                                                                                                   | ⏳ primer run tras el push a `jacksonos/ai-meeting-assistant`                          |
 
 **Regla:** no avanzar al siguiente milestone si falla algún criterio.

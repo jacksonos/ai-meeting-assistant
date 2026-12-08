@@ -11,7 +11,7 @@ Monorepo pnpm + Cargo workspace. Milestone actual: **M0** (`docs/05-plan/milesto
 
 - Node: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm format:check`.
 - Contratos: editar `packages/contracts/schemas/contracts.schema.json` y después `pnpm contracts:generate`. Nunca editar `src/generated/`.
-- Rust (solo en Windows/CI; Rust no está instalado en el WSL de desarrollo): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. Antes hay que compilar el frontend: `pnpm --filter @copilot/desktop build`.
+- Rust (en WSL solo compila `copilot-contracts`; `copilot-desktop` se compila en Windows o en CI; cargo está en `~/.cargo/bin`): `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. Antes hay que compilar el frontend: `pnpm --filter @copilot/desktop build`.
 
 ## Convenciones
 
