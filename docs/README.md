@@ -81,15 +81,18 @@ docs/
 
 ## Decisiones vigentes (accepted)
 
-| ADR                                                      | Efecto                                                                               |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [ADR-011](04-adr/ADR-011-v1-fast-path-only.md)           | La v1 solo tiene Fast Path. Agent Bridge (M6) post-v1, con orquestación solo local.  |
-| [ADR-012](04-adr/ADR-012-direct-asr-ephemeral-token.md)  | Audio directo escritorio → ASR con token temporal; el gateway recibe solo texto.     |
-| [ADR-013](04-adr/ADR-013-json-schema-contracts.md)       | Contratos en JSON Schema con tipos TS y Rust generados.                              |
-| [ADR-014](04-adr/ADR-014-global-hotkeys.md)              | Atajos `Ctrl+Alt+…`; `Esc` solo con el overlay enfocado.                             |
-| [ADR-015](04-adr/ADR-015-audio-engine-design.md)         | Motor de audio: crate core + WASAPI, VAD por energía, cola que descarta lo antiguo.  |
-| [ADR-016](04-adr/ADR-016-capture-consent-and-echo.md)    | Captura solo tras "Escuchar"; aviso de eco sin cancelación en v1.                    |
-| [ADR-017](04-adr/ADR-017-transcription-engine-design.md) | Transcripción directa con OpenAI Realtime (`gpt-4o-transcribe`) y gateway mínimo M3. |
+| ADR                                                        | Efecto                                                                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [ADR-011](04-adr/ADR-011-v1-fast-path-only.md)             | La v1 solo tiene Fast Path. Agent Bridge (M6) post-v1, con orquestación solo local.      |
+| [ADR-012](04-adr/ADR-012-direct-asr-ephemeral-token.md)    | Audio directo escritorio → ASR con token temporal; el gateway recibe solo texto.         |
+| [ADR-013](04-adr/ADR-013-json-schema-contracts.md)         | Contratos en JSON Schema con tipos TS y Rust generados.                                  |
+| [ADR-014](04-adr/ADR-014-global-hotkeys.md)                | Atajos `Ctrl+Alt+…`; `Esc` solo con el overlay enfocado.                                 |
+| [ADR-015](04-adr/ADR-015-audio-engine-design.md)           | Motor de audio: crate core + WASAPI, VAD por energía, cola que descarta lo antiguo.      |
+| [ADR-016](04-adr/ADR-016-capture-consent-and-echo.md)      | Captura solo tras "Escuchar"; aviso de eco sin cancelación en v1.                        |
+| [ADR-017](04-adr/ADR-017-transcription-engine-design.md)   | Transcripción directa con OpenAI Realtime (`gpt-4o-transcribe`) y gateway mínimo M3.     |
+| [ADR-018](04-adr/ADR-018-ai-gateway-design.md)             | AI Gateway unificado: LLM router (OpenAI/Anthropic), sesiones, `/v1/realtime` y consumo. |
+| [ADR-019](04-adr/ADR-019-suggestion-and-context-engine.md) | Context Engine y Suggestion Engine: detección heurística, 3 alternativas y cancelación.  |
+| [ADR-020](04-adr/ADR-020-storage-updates-and-release.md)   | Persistencia local SQLite (`copilot-storage`), updates seguros y release NSIS/MSI.       |
 
 Orden de ejecución v1: M0 → M1 → M2 → M3 → M5 → M4 → M7 ([roadmap](05-plan/roadmap.md)).
 

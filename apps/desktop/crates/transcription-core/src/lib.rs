@@ -9,6 +9,7 @@ pub mod gateway_client;
 pub mod normalizer;
 pub mod openai;
 pub mod provider;
+pub mod realtime_client;
 #[cfg(feature = "testing")]
 pub mod testing;
 

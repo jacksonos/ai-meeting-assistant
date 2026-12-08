@@ -84,8 +84,190 @@
         }
       }
     },
+    "ModelProfile": {
+      "description": "Routing profile for LLM selection (suggestion-engine.md).",
+      "type": "string",
+      "enum": ["ultra_fast", "balanced", "advanced", "custom"]
+    },
+    "LlmProviderId": {
+      "type": "string",
+      "enum": ["openai", "anthropic", "fake"]
+    },
+    "ModelInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "provider", "model", "profile", "available"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "provider": { "$ref": "#/definitions/LlmProviderId" },
+        "model": { "type": "string", "minLength": 1 },
+        "profile": { "$ref": "#/definitions/ModelProfile" },
+        "available": { "type": "boolean" }
+      }
+    },
+    "ModelsResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["models"],
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ModelInfo" }
+        }
+      }
+    },
+    "SessionStatus": {
+      "type": "string",
+      "enum": ["active", "finished"]
+    },
+    "SessionInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "startedAt", "segmentCount"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/definitions/SessionStatus" },
+        "startedAt": { "type": "integer", "minimum": 0 },
+        "endedAt": { "type": "integer", "minimum": 0 },
+        "segmentCount": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PhaseLatencySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "p50Ms", "p95Ms", "maxMs"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "p50Ms": { "type": "number", "minimum": 0 },
+        "p95Ms": { "type": "number", "minimum": 0 },
+        "maxMs": { "type": "number", "minimum": 0 }
+      }
+    },
+    "LatencyMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "transcriptionToken": { "$ref": "#/definitions/PhaseLatencySummary" },
+        "wsIngest": { "$ref": "#/definitions/PhaseLatencySummary" },
+        "questionDetection": { "$ref": "#/definitions/PhaseLatencySummary" },
+        "llmTtft": { "$ref": "#/definitions/PhaseLatencySummary" },
+        "llmTotal": { "$ref": "#/definitions/PhaseLatencySummary" }
+      }
+    },
+    "UsageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subject",
+        "transcriptionTokensIssued",
+        "llmRequests",
+        "inputTokens",
+        "outputTokens",
+        "estimatedCostUsd",
+        "latency"
+      ],
+      "properties": {
+        "subject": { "type": "string", "minLength": 1 },
+        "transcriptionTokensIssued": { "type": "integer", "minimum": 0 },
+        "llmRequests": { "type": "integer", "minimum": 0 },
+        "inputTokens": { "type": "integer", "minimum": 0 },
+        "outputTokens": { "type": "integer", "minimum": 0 },
+        "estimatedCostUsd": { "type": "number", "minimum": 0 },
+        "latency": { "$ref": "#/definitions/LatencyMetrics" }
+      }
+    },
+    "SuggestionStyle": {
+      "type": "string",
+      "enum": ["technical", "executive", "brief", "explanatory"]
+    },
+    "SuggestionDepth": {
+      "type": "string",
+      "enum": ["short", "medium", "deep"]
+    },
+    "SuggestionStatus": {
+      "type": "string",
+      "enum": ["streaming", "completed", "cancelled"]
+    },
+    "Question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sessionId", "text", "source", "timestamp"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "source": { "$ref": "#/definitions/TranscriptSource" },
+        "timestamp": { "type": "integer", "minimum": 0 },
+        "language": { "type": "string" }
+      }
+    },
+    "SuggestionAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rank", "label", "text"],
+      "properties": {
+        "rank": { "type": "integer", "minimum": 1 },
+        "label": { "type": "string", "minLength": 1 },
+        "text": { "type": "string" }
+      }
+    },
+    "Suggestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "sessionId",
+        "questionId",
+        "style",
+        "depth",
+        "modelId",
+        "status",
+        "alternatives",
+        "timestamp"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "questionId": { "type": "string", "minLength": 1 },
+        "style": { "$ref": "#/definitions/SuggestionStyle" },
+        "depth": { "$ref": "#/definitions/SuggestionDepth" },
+        "modelId": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/definitions/SuggestionStatus" },
+        "alternatives": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SuggestionAlternative" }
+        },
+        "timestamp": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "SuggestionDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sessionId", "questionId", "delta", "text", "alternatives"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "questionId": { "type": "string", "minLength": 1 },
+        "delta": { "type": "string" },
+        "text": { "type": "string" },
+        "alternatives": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/SuggestionAlternative" }
+        }
+      }
+    },
+    "SuggestionCancelled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sessionId", "questionId"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "sessionId": { "type": "string", "minLength": 1 },
+        "questionId": { "type": "string", "minLength": 1 }
+      }
+    },
     "CopilotEvent": {
-      "description": "Realtime WebSocket event. M0 covers transcript and error events; question/suggestion events are added in M4 (docs/02-api/realtime-events.md).",
+      "description": "Realtime WebSocket event (docs/02-api/realtime-events.md).",
       "oneOf": [
         {
           "type": "object",
@@ -103,6 +285,51 @@
           "properties": {
             "type": { "type": "string", "const": "transcript.final" },
             "payload": { "$ref": "#/definitions/TranscriptSegment" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "payload"],
+          "properties": {
+            "type": { "type": "string", "const": "question.detected" },
+            "payload": { "$ref": "#/definitions/Question" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "payload"],
+          "properties": {
+            "type": { "type": "string", "const": "suggestion.started" },
+            "payload": { "$ref": "#/definitions/Suggestion" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "payload"],
+          "properties": {
+            "type": { "type": "string", "const": "suggestion.delta" },
+            "payload": { "$ref": "#/definitions/SuggestionDelta" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "payload"],
+          "properties": {
+            "type": { "type": "string", "const": "suggestion.completed" },
+            "payload": { "$ref": "#/definitions/Suggestion" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "payload"],
+          "properties": {
+            "type": { "type": "string", "const": "suggestion.cancelled" },
+            "payload": { "$ref": "#/definitions/SuggestionCancelled" }
           }
         },
         {

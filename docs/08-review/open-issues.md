@@ -14,13 +14,13 @@ note: Son hallazgos y propuestas, NO decisiones. Resolver cada uno con un ADR o 
 | OI-03 | ~~Alta~~ **Resuelto ([ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))**                | Ruta cloud → Agent Bridge = superficie de ejecución remota | agents, ADR-007            |
 | OI-04 | ~~Alta~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**       | Orden de milestones: M3/M4 dependen de M5                  | roadmap                    |
 | OI-05 | ~~Media~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**      | Salto extra del audio por el gateway                       | high-level, transcription  |
-| OI-06 | Alta                                                                                     | Fin de turno y presupuesto de latencia sin definir         | suggestion-engine, metrics |
-| OI-07 | Alta                                                                                     | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
+| OI-06 | ~~Alta~~ **Resuelto ([ADR-019](../04-adr/ADR-019-suggestion-and-context-engine.md))**    | Fin de turno y presupuesto de latencia sin definir         | suggestion-engine, metrics |
+| OI-07 | ~~Alta~~ **Mitigado ([threat-model](../03-security/threat-model.md))**                   | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
 | OI-08 | Media                                                                                    | Eventos realtime incompletos                               | realtime-events            |
 | OI-09 | ~~Media~~ **Resuelto ([ADR-013](../04-adr/ADR-013-json-schema-contracts.md))**           | Contratos compartidos Rust ↔ TypeScript                    | contracts, repo-structure  |
 | OI-10 | Media                                                                                    | Huecos del modelo de datos                                 | data-model                 |
 | OI-11 | Baja                                                                                     | Incoherencias menores del texto                            | varios                     |
-| OI-12 | Media                                                                                    | Aspectos operativos ausentes                               | M7                         |
+| OI-12 | ~~Media~~ **Documentado ([release-checklist](../06-quality/release-checklist.md))**      | Aspectos operativos ausentes                               | M7                         |
 | OI-13 | Media (mitigado por [ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))                   | Estimación optimista                                       | roadmap                    |
 | OI-14 | Media                                                                                    | Datos sin verificar                                        | transcription, costs       |
 
@@ -75,8 +75,7 @@ Escritorio → gateway → ASR añade latencia y ancho de banda en el servidor.
 
 ## OI-06 — Fin de turno y presupuesto de latencia
 
-No se define cómo saber que el interlocutor terminó la pregunta, que es la parte más difícil para cumplir P95 < 2,5 s. Falta repartir el tiempo entre fases (finalizar la transcripción, detectar la pregunta, primer token, render). Los < 300 ms de detección no se alcanzan con una llamada a un LLM.
-**Propuesta:** reglas heurísticas + modelo pequeño, y un presupuesto de latencia por fase.
+> ✅ **Resuelto por [ADR-019](../04-adr/ADR-019-suggestion-and-context-engine.md):** detección heurística (< 1 ms) sobre `transcript.final` del canal `system` y presupuesto de latencia por fase para `P95 < 2,5 s`.
 
 <a id="oi-07"></a>
 
@@ -89,7 +88,7 @@ El producto envía la voz de terceros a la nube y muestra una ventana oculta a l
 
 ## OI-08 — Eventos realtime incompletos
 
-Faltan `suggestion.cancelled`, `agent.failed`, `agent.cancelled`, `agent.approval_required`, `session.state` y `audio.level`. Tampoco hay número de secuencia ni reanudación tras reconectar. `transcript.delta` y `transcript.final` repiten el campo `status`.
+`suggestion.cancelled` queda añadido en M4 ([ADR-019](../04-adr/ADR-019-suggestion-and-context-engine.md)). Faltan `agent.failed`, `agent.cancelled`, `agent.approval_required`, `session.state` y `audio.level`. Tampoco hay número de secuencia ni reanudación tras reconectar. `transcript.delta` y `transcript.final` repiten el campo `status`.
 
 <a id="oi-09"></a>
 

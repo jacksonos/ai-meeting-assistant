@@ -59,4 +59,89 @@ mod tests {
             serde_json::from_value(res_json.clone()).expect("valid token response");
         assert_eq!(serde_json::to_value(&res).unwrap(), res_json);
     }
+
+    #[test]
+    fn gateway_models_session_and_usage_round_trip() {
+        let models_json = serde_json::json!({
+            "models": [{
+                "id": "anthropic:claude-sonnet-4-5",
+                "provider": "anthropic",
+                "model": "claude-sonnet-4-5",
+                "profile": "balanced",
+                "available": true
+            }]
+        });
+        let models: ModelsResponse =
+            serde_json::from_value(models_json.clone()).expect("valid models response");
+        assert_eq!(serde_json::to_value(&models).unwrap(), models_json);
+
+        let session_json = serde_json::json!({
+            "id": "sess-1",
+            "status": "active",
+            "startedAt": 1_700_000_000_000_u64,
+            "segmentCount": 0
+        });
+        let session: SessionInfo =
+            serde_json::from_value(session_json.clone()).expect("valid session");
+        assert_eq!(serde_json::to_value(&session).unwrap(), session_json);
+
+        let usage_json = serde_json::json!({
+            "subject": "desktop",
+            "transcriptionTokensIssued": 1,
+            "llmRequests": 2,
+            "inputTokens": 100,
+            "outputTokens": 50,
+            "estimatedCostUsd": 0.001,
+            "latency": {
+                "llmTtft": { "count": 2, "p50Ms": 120.0, "p95Ms": 180.0, "maxMs": 180.0 }
+            }
+        });
+        let usage: UsageSummary = serde_json::from_value(usage_json.clone()).expect("valid usage");
+        assert_eq!(serde_json::to_value(&usage).unwrap(), usage_json);
+    }
+
+    #[test]
+    fn question_and_suggestion_events_round_trip() {
+        let events = vec![
+            serde_json::json!({
+                "type": "question.detected",
+                "payload": {
+                    "id": "q-1",
+                    "sessionId": "s-1",
+                    "text": "What is the SLA?",
+                    "source": "system",
+                    "timestamp": 100_u64,
+                    "language": "en"
+                }
+            }),
+            serde_json::json!({
+                "type": "suggestion.completed",
+                "payload": {
+                    "id": "sug-1",
+                    "sessionId": "s-1",
+                    "questionId": "q-1",
+                    "style": "executive",
+                    "depth": "short",
+                    "modelId": "openai:gpt-4o-mini",
+                    "status": "completed",
+                    "alternatives": [
+                        { "rank": 1, "label": "Opción 1", "text": "99.9% uptime SLA." }
+                    ],
+                    "timestamp": 200_u64
+                }
+            }),
+            serde_json::json!({
+                "type": "suggestion.cancelled",
+                "payload": {
+                    "id": "sug-1",
+                    "sessionId": "s-1",
+                    "questionId": "q-1"
+                }
+            }),
+        ];
+        for json in events {
+            let ev: CopilotEvent = serde_json::from_value(json.clone()).expect("valid event");
+            assert_eq!(serde_json::to_value(&ev).unwrap(), json);
+        }
+    }
 }

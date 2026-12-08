@@ -2,17 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  AppSettings,
   AudioChannel,
   AudioLevels,
   AudioStatus,
+  CopilotEvent,
   DeviceInfo,
   DeviceSelection,
+  HistorySessionSummary,
   HotkeyAction,
+  ModelsResponse,
   OverlayMode,
   OverlayStatus,
+  SuggestionPreferences,
   TranscriptSegment,
   TranscriptionConfigUpdate,
   TranscriptionStatus,
+  UpdateStatus,
 } from "./types";
 
 type Unlisten = () => void;
@@ -39,6 +45,17 @@ export interface OverlayBridge {
   setTranscriptionConfig(config: TranscriptionConfigUpdate): Promise<TranscriptionStatus>;
   onTranscriptionSegment(handler: (segment: TranscriptSegment) => void): Promise<Unlisten>;
   onTranscriptionStatus(handler: (status: TranscriptionStatus) => void): Promise<Unlisten>;
+  requestSuggestion(sessionId?: string, question?: string): Promise<void>;
+  cancelSuggestion(sessionId?: string): Promise<void>;
+  setSuggestionPreferences(prefs: SuggestionPreferences): Promise<SuggestionPreferences>;
+  onSuggestionEvent(handler: (event: CopilotEvent) => void): Promise<Unlisten>;
+  getAppSettings(): Promise<AppSettings>;
+  setHistoryEnabled(enabled: boolean): Promise<AppSettings>;
+  listHistorySessions(): Promise<HistorySessionSummary[]>;
+  deleteHistorySession(sessionId: string): Promise<boolean>;
+  clearHistory(): Promise<void>;
+  listModels(): Promise<ModelsResponse>;
+  checkForUpdates(): Promise<UpdateStatus>;
 }
 
 export const tauriBridge: OverlayBridge = {
@@ -71,4 +88,27 @@ export const tauriBridge: OverlayBridge = {
     listen<TranscriptSegment>("transcription://segment", (e) => handler(e.payload)),
   onTranscriptionStatus: (handler) =>
     listen<TranscriptionStatus>("transcription://status", (e) => handler(e.payload)),
+  requestSuggestion: (sessionId, question) =>
+    invoke<void>("request_suggestion", {
+      sessionId: sessionId ?? null,
+      question: question ?? null,
+    }),
+  cancelSuggestion: (sessionId) =>
+    invoke<void>("cancel_suggestion", { sessionId: sessionId ?? null }),
+  setSuggestionPreferences: (prefs) =>
+    invoke<SuggestionPreferences>("set_suggestion_preferences", {
+      style: prefs.style,
+      depth: prefs.depth,
+      language: prefs.language,
+      modelProfile: prefs.modelProfile,
+    }),
+  onSuggestionEvent: (handler) =>
+    listen<CopilotEvent>("suggestion://event", (e) => handler(e.payload)),
+  getAppSettings: () => invoke<AppSettings>("get_app_settings"),
+  setHistoryEnabled: (enabled) => invoke<AppSettings>("set_history_enabled", { enabled }),
+  listHistorySessions: () => invoke<HistorySessionSummary[]>("list_history_sessions"),
+  deleteHistorySession: (sessionId) => invoke<boolean>("delete_history_session", { sessionId }),
+  clearHistory: () => invoke<void>("clear_history"),
+  listModels: () => invoke<ModelsResponse>("list_models"),
+  checkForUpdates: () => invoke<UpdateStatus>("check_for_updates"),
 };

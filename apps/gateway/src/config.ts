@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { LlmProviderId } from "@copilot/contracts";
 
 export type TranscriptionProviderKind = "openai" | "fake";
 
@@ -16,6 +17,15 @@ export interface GatewayConfig {
   openaiTranscriptionModel: string;
   transcriptionTokenTtlSeconds: number;
   tokenRateLimitPerMinute: number;
+  anthropicApiKey: string | undefined;
+  anthropicBaseUrl: string;
+  llmDefaultProvider: LlmProviderId;
+  modelUltraFast: string;
+  modelBalanced: string;
+  modelAdvanced: string;
+  anthropicModelUltraFast: string;
+  anthropicModelBalanced: string;
+  anthropicModelAdvanced: string;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -33,6 +43,12 @@ function parseProvider(raw: string | undefined): TranscriptionProviderKind {
   throw new Error(`Invalid TRANSCRIPTION_PROVIDER: ${raw}`);
 }
 
+function parseLlmProvider(raw: string | undefined): LlmProviderId {
+  if (raw === undefined || raw === "" || raw === "openai") return "openai";
+  if (raw === "anthropic" || raw === "fake") return raw;
+  throw new Error(`Invalid LLM_DEFAULT_PROVIDER: ${raw}`);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
   const port = Number(env.PORT ?? 8080);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) {
@@ -46,6 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     env.GATEWAY_API_KEY && env.GATEWAY_API_KEY.length > 0 ? env.GATEWAY_API_KEY : undefined;
   const openaiApiKey =
     env.OPENAI_API_KEY && env.OPENAI_API_KEY.length > 0 ? env.OPENAI_API_KEY : undefined;
+  const anthropicApiKey =
+    env.ANTHROPIC_API_KEY && env.ANTHROPIC_API_KEY.length > 0 ? env.ANTHROPIC_API_KEY : undefined;
 
   return {
     host: env.HOST ?? "127.0.0.1",
@@ -74,5 +92,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
       30,
       "TOKEN_RATE_LIMIT_PER_MINUTE",
     ),
+    anthropicApiKey,
+    anthropicBaseUrl: (env.ANTHROPIC_BASE_URL || "https://api.anthropic.com").replace(/\/+$/, ""),
+    llmDefaultProvider: parseLlmProvider(env.LLM_DEFAULT_PROVIDER),
+    modelUltraFast: env.MODEL_ULTRA_FAST || "gpt-4o-mini",
+    modelBalanced: env.MODEL_BALANCED || "gpt-4o",
+    modelAdvanced: env.MODEL_ADVANCED || "o3-mini",
+    anthropicModelUltraFast: env.ANTHROPIC_MODEL_ULTRA_FAST || "claude-haiku-4-5",
+    anthropicModelBalanced: env.ANTHROPIC_MODEL_BALANCED || "claude-sonnet-4-5",
+    anthropicModelAdvanced: env.ANTHROPIC_MODEL_ADVANCED || "claude-sonnet-4-5",
   };
 }

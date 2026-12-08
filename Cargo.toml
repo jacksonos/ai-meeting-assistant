@@ -5,6 +5,7 @@ members = [
     "packages/contracts/rust",
     "apps/desktop/crates/audio-core",
     "apps/desktop/crates/transcription-core",
+    "apps/desktop/crates/storage",
 ]
 
 # Release profile for the desktop app: https://tauri.app/concept/size/#cargo-configuration

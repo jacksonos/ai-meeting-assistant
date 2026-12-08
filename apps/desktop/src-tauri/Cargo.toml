@@ -28,6 +28,7 @@ raw-window-handle = "0.6.2"
 tauri-plugin-global-shortcut = "2.4.1"
 copilot-audio-core = { path = "../crates/audio-core" }
 copilot-contracts = { path = "../../../packages/contracts/rust" }
+copilot-storage = { path = "../crates/storage" }
 copilot-transcription-core = { path = "../crates/transcription-core" }
 
 [target."cfg(windows)".dependencies]
