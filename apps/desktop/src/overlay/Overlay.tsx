@@ -1,0 +1,151 @@
+import { useEffect } from "react";
+import type { OverlayBridge } from "./bridge";
+import { HOTKEYS, type CaptureStatus } from "./types";
+import { useOverlay } from "./useOverlay";
+
+function CaptureBadge({ capture }: { capture: CaptureStatus }) {
+  const [text, tone] = capture.active
+    ? ["Oculto en capturas", "bg-emerald-500/20 text-emerald-200"]
+    : capture.requested
+      ? ["Exclusión no aplicada", "bg-amber-500/25 text-amber-100"]
+      : ["Visible en capturas", "bg-amber-500/25 text-amber-100"];
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${tone}`}
+      title={capture.error ?? text}
+    >
+      {text}
+    </span>
+  );
+}
+
+function IconButton(props: { label: string; onClick(): void; children: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={props.label}
+      title={props.label}
+      onClick={props.onClick}
+      className="grid size-6 place-items-center rounded text-sm text-white/70 hover:bg-white/10 hover:text-white"
+    >
+      {props.children}
+    </button>
+  );
+}
+
+export function Overlay({ bridge }: { bridge: OverlayBridge }) {
+  const overlay = useOverlay(bridge);
+  const { status, paused, setMode } = overlay;
+  const expanded = status?.mode === "expanded";
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMode("compact");
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [expanded, setMode]);
+
+  if (!status) {
+    return (
+      <Shell>
+        <p className="p-3 text-xs text-white/60">{overlay.error ?? "Iniciando…"}</p>
+      </Shell>
+    );
+  }
+
+  const failures = status.hotkeyFailures;
+
+  return (
+    <Shell>
+      <header data-tauri-drag-region className="flex items-center gap-2 px-3 pt-2.5">
+        <span
+          aria-hidden
+          className={`size-2 shrink-0 rounded-full ${paused ? "bg-amber-400" : "bg-white/30"}`}
+        />
+        <span data-tauri-drag-region className="flex-1 truncate text-xs text-white/80">
+          {paused ? "Audio en pausa" : "Audio: disponible en M2"}
+        </span>
+        <CaptureBadge capture={status.capture} />
+        <IconButton
+          label={expanded ? "Contraer" : "Expandir"}
+          onClick={() => setMode(expanded ? "compact" : "expanded")}
+        >
+          {expanded ? "▾" : "▸"}
+        </IconButton>
+        <IconButton label="Ocultar" onClick={() => setMode("hidden")}>
+          ✕
+        </IconButton>
+      </header>
+
+      <p data-tauri-drag-region className="truncate px-3 pt-2 pb-2.5 text-sm text-white">
+        {overlay.suggestionRequests > 0
+          ? "Respuesta solicitada: las sugerencias llegan en M4"
+          : "Sin sugerencias todavía"}
+      </p>
+
+      {failures.length > 0 && (
+        <p role="alert" className="mx-3 mb-2 rounded bg-red-500/25 px-2 py-1 text-xs text-red-100">
+          Atajos no registrados: {failures.map((f) => f.accelerator).join(", ")}
+        </p>
+      )}
+
+      {expanded && (
+        <section className="flex-1 space-y-3 overflow-y-auto border-t border-white/10 px-3 py-3 text-xs">
+          <Panel title="Transcripción">Disponible en M3.</Panel>
+          <Panel title="Sugerencias">Disponible en M4.</Panel>
+          <Panel title="Privacidad">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={status.capture.requested}
+                onChange={(e) => overlay.setCaptureExclusion(e.target.checked)}
+              />
+              Ocultar el overlay en capturas de pantalla
+            </label>
+            <p className="mt-1 text-white/50">
+              Depende del método de captura: no garantiza invisibilidad total.
+            </p>
+            {status.capture.error && <p className="mt-1 text-amber-200">{status.capture.error}</p>}
+          </Panel>
+          <Panel title="Atajos">
+            <ul className="space-y-0.5">
+              {HOTKEYS.map((h) => {
+                const failed = failures.some((f) => f.accelerator === h.accelerator);
+                return (
+                  <li key={h.accelerator} className="flex justify-between gap-2">
+                    <span>{h.label}</span>
+                    <kbd className={failed ? "text-red-300 line-through" : "text-white/70"}>
+                      {h.accelerator}
+                    </kbd>
+                  </li>
+                );
+              })}
+            </ul>
+          </Panel>
+          {overlay.appInfo && (
+            <p className="text-white/40">
+              {overlay.appInfo.name} v{overlay.appInfo.version}
+            </p>
+          )}
+        </section>
+      )}
+    </Shell>
+  );
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <main className="flex h-screen flex-col overflow-hidden rounded-xl border border-white/10 bg-neutral-900/85 text-white backdrop-blur select-none">
+      {children}
+    </main>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <h2 className="mb-1 font-semibold tracking-wide text-white/60 uppercase">{title}</h2>
+      <div className="text-white/80">{children}</div>
+    </div>
+  );
+}

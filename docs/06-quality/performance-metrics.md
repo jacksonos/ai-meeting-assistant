@@ -34,3 +34,20 @@ Audio Capture → Transcription Latency → Question Detection → LLM Time To F
 - Tasa de preguntas detectadas correctamente.
 - Tasa de sugerencias descartadas.
 - Desconexiones y recuperación.
+
+## Cómo medir CPU y RAM en idle (M1)
+
+Script: [`apps/desktop/scripts/measure-resources.ps1`](../../apps/desktop/scripts/measure-resources.ps1). Suma el proceso principal y sus procesos WebView2 hijos, que en Tauri son la mayor parte de la memoria.
+
+```powershell
+pnpm dev:desktop                      # terminal 1; esperar a que aparezca el overlay
+.\apps\desktop\scripts\measure-resources.ps1 -DurationSeconds 120    # terminal 2
+```
+
+- Medir una build de release (`pnpm --filter @copilot/desktop tauri build`), no solo `dev`: en desarrollo hay más procesos (Vite, recarga en caliente).
+- En la build instalada el ejecutable puede llamarse distinto; usar `-ProcessName`.
+- RAM objetivo: memoria **privada** total del árbol (`PrivateMB`). El working set incluye memoria compartida con otras apps WebView2.
+
+| Fecha | Build | CPU media / máx | Privada media / máx | Cumple |
+| ----- | ----- | --------------- | ------------------- | ------ |
+| —     | —     | —               | —                   | —      |

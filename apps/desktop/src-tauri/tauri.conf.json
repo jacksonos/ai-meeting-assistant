@@ -14,8 +14,14 @@
       {
         "label": "main",
         "title": "AI Meeting Copilot",
-        "width": 420,
-        "height": 320
+        "width": 360,
+        "height": 96,
+        "visible": false,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "shadow": false,
+        "resizable": false
       }
     ],
     "security": {
