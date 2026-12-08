@@ -107,8 +107,7 @@ export const tauriBridge: OverlayBridge = {
   getAppSettings: () => invoke<AppSettings>("get_app_settings"),
   setHistoryEnabled: (enabled) => invoke<AppSettings>("set_history_enabled", { enabled }),
   listHistorySessions: () => invoke<HistorySessionSummary[]>("list_history_sessions"),
-  deleteHistorySession: (sessionId) =>
-    invoke<boolean>("delete_history_session", { sessionId }),
+  deleteHistorySession: (sessionId) => invoke<boolean>("delete_history_session", { sessionId }),
   clearHistory: () => invoke<void>("clear_history"),
   listModels: () => invoke<ModelsResponse>("list_models"),
   checkForUpdates: () => invoke<UpdateStatus>("check_for_updates"),

@@ -27,7 +27,7 @@ status: reference
 | [ADR-017](ADR-017-transcription-engine-design.md)   | Diseño del motor de transcripción (crate core, OpenAI Realtime, gateway mínimo M3)    | **accepted** |
 | [ADR-018](ADR-018-ai-gateway-design.md)             | Diseño del AI Gateway unificado (LLM router, sesiones, /v1/realtime, consumo)         | **accepted** |
 | [ADR-019](ADR-019-suggestion-and-context-engine.md) | Diseño del Context Engine y Suggestion Engine (detección heurística, 3 alternativas)  | **accepted** |
-| [ADR-020](ADR-020-storage-updates-and-release.md)     | Persistencia local SQLite, comprobación de actualizaciones y empaquetado Windows      | **accepted** |
+| [ADR-020](ADR-020-storage-updates-and-release.md)   | Persistencia local SQLite, comprobación de actualizaciones y empaquetado Windows      | **accepted** |
 
 ## Plantilla
 

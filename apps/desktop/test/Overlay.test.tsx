@@ -165,28 +165,24 @@ function fakeBridge(initial: OverlayStatus) {
     clearHistory: vi.fn(async () => {
       history = [];
     }),
-    listModels: vi.fn(
-      async (): Promise<ModelsResponse> => ({
-        models: [
-          {
-            id: "openai:gpt-4o-mini",
-            provider: "openai",
-            model: "gpt-4o-mini",
-            profile: "ultra_fast",
-            available: true,
-          },
-        ],
-      }),
-    ),
-    checkForUpdates: vi.fn(
-      async (): Promise<UpdateStatus> => ({
-        currentVersion: "0.1.0",
-        latestVersion: "0.2.0",
-        updateAvailable: true,
-        releaseUrl: "https://github.com/jacksonos/ai-meeting-assistant/releases",
-        notes: null,
-      }),
-    ),
+    listModels: vi.fn(async (): Promise<ModelsResponse> => ({
+      models: [
+        {
+          id: "openai:gpt-4o-mini",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          profile: "ultra_fast",
+          available: true,
+        },
+      ],
+    })),
+    checkForUpdates: vi.fn(async (): Promise<UpdateStatus> => ({
+      currentVersion: "0.1.0",
+      latestVersion: "0.2.0",
+      updateAvailable: true,
+      releaseUrl: "https://github.com/jacksonos/ai-meeting-assistant/releases",
+      notes: null,
+    })),
   } satisfies OverlayBridge;
   return {
     bridge,

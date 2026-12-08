@@ -30,17 +30,17 @@ Documento vivo que cubre los riesgos técnicos y legales de AI Meeting Copilot (
 
 ## 3. Análisis STRIDE resumido
 
-| Amenaza                  | Riesgo                                                 | Mitigación actual                                                                             |
-| ------------------------ | ------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| **Spoofing**             | Acceso no autorizado al gateway o `/v1/realtime`       | Tokens HMAC-SHA256 verificados con `timingSafeEqual` en HTTP y upgrade WebSocket (`1008`)     |
-| **Tampering**            | Alteración de eventos o instaladores                   | Validación estricta de esquemas JSON (`contracts.schema.json`) y `SHA256SUMS.txt` en releases |
-| **Repudiation / Abuse**  | Abuso de emisión de tokens ASR o LLM                   | `SlidingWindowRateLimiter` por sujeto y contadores de consumo en `UsageService`               |
-| **Information Disclosure** | Fuga de secretos en logs o captura de pantalla         | `redact` en Fastify, `toJSON()` redactado, `WDA_EXCLUDEFROMCAPTURE` + indicador en UI         |
-| **Denial of Service**    | Bloqueo de audio/UI por red lenta o ráfagas            | Colas acotadas *drop-oldest* en `audio-core` y `realtime_client`; cancelación inmediata       |
+| Amenaza                    | Riesgo                                                | Mitigación actual                                                                             |
+| -------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| **Spoofing**               | Acceso no autorizado al gateway o `/v1/realtime`      | Tokens HMAC-SHA256 verificados con `timingSafeEqual` en HTTP y upgrade WebSocket (`1008`)     |
+| **Tampering**              | Alteración de eventos o instaladores                  | Validación estricta de esquemas JSON (`contracts.schema.json`) y `SHA256SUMS.txt` en releases |
+| **Repudiation / Abuse**    | Abuso de emisión de tokens ASR o LLM                  | `SlidingWindowRateLimiter` por sujeto y contadores de consumo en `UsageService`               |
+| **Information Disclosure** | Fuga de secretos en logs o captura de pantalla        | `redact` en Fastify, `toJSON()` redactado, `WDA_EXCLUDEFROMCAPTURE` + indicador en UI         |
+| **Denial of Service**      | Bloqueo de audio/UI por red lenta o ráfagas           | Colas acotadas _drop-oldest_ en `audio-core` y `realtime_client`; cancelación inmediata       |
 | **Elevation of Privilege** | Ejecución remota desde transcripciones (Agent Bridge) | Fast Path únicamente en v1 ([ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))                |
 
 ## 4. Cumplimiento legal, consentimiento y retención (OI-07)
 
 - **Consentimiento:** grabar o transcribir voz de terceros puede requerir consentimiento de todas las partes según la jurisdicción. El producto exige acción explícita del usuario (**Escuchar**) y muestra un indicador visible mientras captura ([ADR-016](../04-adr/ADR-016-capture-consent-and-echo.md)).
-- **RGPD y retención cero:** antes de uso comercial, contratar acuerdos de procesamiento de datos (DPA) y políticas de *zero data retention* con OpenAI y Anthropic para evitar entrenamiento con contenido de reuniones.
+- **RGPD y retención cero:** antes de uso comercial, contratar acuerdos de procesamiento de datos (DPA) y políticas de _zero data retention_ con OpenAI y Anthropic para evitar entrenamiento con contenido de reuniones.
 - **Exclusión de captura (`WDA_EXCLUDEFROMCAPTURE`):** no garantiza invisibilidad frente a capturadoras externas o cámaras físicas; la UI advierte explícitamente esta limitación.

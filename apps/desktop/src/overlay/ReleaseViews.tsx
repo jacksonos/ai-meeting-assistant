@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
-import type {
-  AppSettings,
-  HistorySessionSummary,
-  ModelInfo,
-  UpdateStatus,
-} from "./types";
+import type { AppSettings, HistorySessionSummary, ModelInfo, UpdateStatus } from "./types";
 
 export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -17,7 +12,10 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
   const loadAll = useCallback(() => {
     bridge.getAppSettings().then(setSettings, (e) => setError(String(e)));
     bridge.listHistorySessions().then(setSessions, (e) => setError(String(e)));
-    bridge.listModels().then((r) => setModels(r.models), (e) => setError(String(e)));
+    bridge.listModels().then(
+      (r) => setModels(r.models),
+      (e) => setError(String(e)),
+    );
   }, [bridge]);
 
   useEffect(() => {
@@ -31,7 +29,10 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
 
   const clearAll = () => {
     setError(null);
-    bridge.clearHistory().then(() => setSessions([]), (e) => setError(String(e)));
+    bridge.clearHistory().then(
+      () => setSessions([]),
+      (e) => setError(String(e)),
+    );
   };
 
   const runUpdateCheck = () => {
@@ -53,11 +54,7 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
         <div className="flex items-center justify-between text-[10px] text-white/60">
           <span>Sesiones guardadas: {sessions.length}</span>
           {sessions.length > 0 && (
-            <button
-              type="button"
-              onClick={clearAll}
-              className="text-red-300 hover:text-red-200"
-            >
+            <button type="button" onClick={clearAll} className="text-red-300 hover:text-red-200">
               Borrar historial
             </button>
           )}
