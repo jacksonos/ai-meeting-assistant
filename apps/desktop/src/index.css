@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+/* The window is transparent (tauri.conf.json): only the overlay shell paints. */
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+}
