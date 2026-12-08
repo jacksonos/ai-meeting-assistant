@@ -7,6 +7,7 @@ use copilot_contracts::{TranscriptSegment, TranscriptionLanguageMode};
 use copilot_transcription_core::gateway_client::GatewayTokenClient;
 use copilot_transcription_core::openai::OpenAiRealtimeAdapter;
 use copilot_transcription_core::provider::{AsrAdapter, TokenClient};
+use copilot_transcription_core::realtime_client::GatewayRealtimeClient;
 use copilot_transcription_core::{TranscriptionConfig, TranscriptionEngine, TranscriptionStatus};
 use tauri::{AppHandle, Emitter};
 
@@ -40,6 +41,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct TranscriptionController {
     engine: Arc<Mutex<Option<Arc<TranscriptionEngine>>>>,
+    realtime: Arc<Mutex<Option<Arc<GatewayRealtimeClient>>>>,
 }
 
 impl TranscriptionController {
@@ -86,6 +88,16 @@ impl TranscriptionController {
             ),
         };
 
+        let realtime_client = match kind {
+            BackendKind::OpenAi => Some(Arc::new(GatewayRealtimeClient::new(
+                config.gateway_url.clone(),
+                config.auth_token.clone(),
+                config.api_key.clone(),
+            ))),
+            #[cfg(feature = "synthetic-audio")]
+            BackendKind::Synthetic => None,
+        };
+
         let engine = Arc::new(TranscriptionEngine::new(
             token_client,
             adapter,
@@ -94,7 +106,11 @@ impl TranscriptionController {
         ));
 
         let app_seg = app.clone();
+        let rt_for_seg = realtime_client.clone();
         engine.on_segment(Box::new(move |seg: TranscriptSegment| {
+            if let Some(rt) = rt_for_seg.as_ref() {
+                rt.send(seg.clone());
+            }
             if let Err(e) = app_seg.emit_to(MAIN_WINDOW, SEGMENT_EVENT, seg) {
                 eprintln!("failed to emit {SEGMENT_EVENT}: {e}");
             }
@@ -116,6 +132,7 @@ impl TranscriptionController {
             engine.sync_audio_status(&current_audio);
         }
 
+        *lock(&self.realtime) = realtime_client;
         *lock(&self.engine) = Some(engine);
     }
 
@@ -139,6 +156,8 @@ impl TranscriptionController {
     pub fn shutdown(&self) {
         let engine = lock(&self.engine).take();
         drop(engine);
+        let rt = lock(&self.realtime).take();
+        drop(rt);
     }
 }
 

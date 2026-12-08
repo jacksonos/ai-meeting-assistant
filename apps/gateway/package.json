@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@copilot/contracts": "workspace:*",
+    "@fastify/websocket": "^11.3.8",
     "fastify": "^5.12.8"
   },
   "devDependencies": {

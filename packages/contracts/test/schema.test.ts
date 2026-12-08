@@ -3,8 +3,11 @@ import { Ajv } from "ajv";
 import schema from "../schemas/contracts.schema.json" with { type: "json" };
 import type {
   CopilotEvent,
+  ModelsResponse,
+  SessionInfo,
   TranscriptionTokenRequest,
   TranscriptionTokenResponse,
+  UsageSummary,
 } from "../src/index.ts";
 
 const ajv = new Ajv({ strict: true, allErrors: true });
@@ -12,6 +15,9 @@ ajv.addSchema(schema);
 const validateEvent = ajv.getSchema(`${schema.$id}#/definitions/CopilotEvent`)!;
 const validateTokenReq = ajv.getSchema(`${schema.$id}#/definitions/TranscriptionTokenRequest`)!;
 const validateTokenRes = ajv.getSchema(`${schema.$id}#/definitions/TranscriptionTokenResponse`)!;
+const validateModelsRes = ajv.getSchema(`${schema.$id}#/definitions/ModelsResponse`)!;
+const validateSessionInfo = ajv.getSchema(`${schema.$id}#/definitions/SessionInfo`)!;
+const validateUsageSummary = ajv.getSchema(`${schema.$id}#/definitions/UsageSummary`)!;
 
 describe("contracts schema", () => {
   it("accepts a well-formed transcript event", () => {
@@ -67,5 +73,39 @@ describe("contracts schema", () => {
     expect(validateTokenRes(res)).toBe(true);
     expect(validateTokenReq({ sessionId: "", channel: "system" })).toBe(false);
     expect(validateTokenReq({ sessionId: "s", channel: "system", language: "fr" })).toBe(false);
+  });
+
+  it("validates ModelsResponse, SessionInfo, and UsageSummary", () => {
+    const models: ModelsResponse = {
+      models: [
+        {
+          id: "openai:gpt-4o-mini",
+          provider: "openai",
+          model: "gpt-4o-mini",
+          profile: "ultra_fast",
+          available: true,
+        },
+      ],
+    };
+    const session: SessionInfo = {
+      id: "sess-1",
+      status: "active",
+      startedAt: 1_700_000_000_000,
+      segmentCount: 3,
+    };
+    const usage: UsageSummary = {
+      subject: "desktop-client",
+      transcriptionTokensIssued: 2,
+      llmRequests: 1,
+      inputTokens: 120,
+      outputTokens: 45,
+      estimatedCostUsd: 0.0005,
+      latency: {
+        llmTtft: { count: 1, p50Ms: 210, p95Ms: 210, maxMs: 210 },
+      },
+    };
+    expect(validateModelsRes(models)).toBe(true);
+    expect(validateSessionInfo(session)).toBe(true);
+    expect(validateUsageSummary(usage)).toBe(true);
   });
 });

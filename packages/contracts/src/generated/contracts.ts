@@ -23,6 +23,23 @@ export type TranscriptStatus = "partial" | "final";
  */
 export type TranscriptionLanguageMode = "auto" | "es" | "en";
 /**
+ * Routing profile for LLM selection (suggestion-engine.md).
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "ModelProfile".
+ */
+export type ModelProfile = "ultra_fast" | "balanced" | "advanced" | "custom";
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "LlmProviderId".
+ */
+export type LlmProviderId = "openai" | "anthropic" | "fake";
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SessionStatus".
+ */
+export type SessionStatus = "active" | "finished";
+/**
  * Realtime WebSocket event. M0 covers transcript and error events; question/suggestion events are added in M4 (docs/02-api/realtime-events.md).
  *
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -97,4 +114,66 @@ export interface TranscriptionTokenResponse {
   endpoint: string;
   model: string;
   sampleRate: number;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "ModelInfo".
+ */
+export interface ModelInfo {
+  id: string;
+  provider: LlmProviderId;
+  model: string;
+  profile: ModelProfile;
+  available: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "ModelsResponse".
+ */
+export interface ModelsResponse {
+  models: ModelInfo[];
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SessionInfo".
+ */
+export interface SessionInfo {
+  id: string;
+  status: SessionStatus;
+  startedAt: number;
+  endedAt?: number;
+  segmentCount: number;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "PhaseLatencySummary".
+ */
+export interface PhaseLatencySummary {
+  count: number;
+  p50Ms: number;
+  p95Ms: number;
+  maxMs: number;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "LatencyMetrics".
+ */
+export interface LatencyMetrics {
+  transcriptionToken?: PhaseLatencySummary;
+  wsIngest?: PhaseLatencySummary;
+  llmTtft?: PhaseLatencySummary;
+  llmTotal?: PhaseLatencySummary;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "UsageSummary".
+ */
+export interface UsageSummary {
+  subject: string;
+  transcriptionTokensIssued: number;
+  llmRequests: number;
+  inputTokens: number;
+  outputTokens: number;
+  estimatedCostUsd: number;
+  latency: LatencyMetrics;
 }
