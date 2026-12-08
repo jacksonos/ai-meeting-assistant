@@ -17,10 +17,24 @@ describe("gateway app", () => {
 
 describe("loadConfig", () => {
   it("uses safe defaults", () => {
-    expect(loadConfig({})).toEqual({ host: "127.0.0.1", port: 8080, logLevel: "info" });
+    const cfg = loadConfig({});
+    expect(cfg.host).toBe("127.0.0.1");
+    expect(cfg.port).toBe(8080);
+    expect(cfg.logLevel).toBe("info");
+    expect(cfg.authSecret.length).toBeGreaterThanOrEqual(32);
+    expect(cfg.authApiKey).toBeUndefined();
+    expect(cfg.transcriptionProvider).toBe("openai");
+    expect(cfg.openaiTranscriptionModel).toBe("gpt-4o-transcribe");
+    expect(cfg.tokenRateLimitPerMinute).toBe(30);
   });
 
   it("rejects an invalid port", () => {
     expect(() => loadConfig({ PORT: "abc" })).toThrow(/Invalid PORT/);
+  });
+
+  it("rejects an invalid transcription provider", () => {
+    expect(() => loadConfig({ TRANSCRIPTION_PROVIDER: "other" })).toThrow(
+      /Invalid TRANSCRIPTION_PROVIDER/,
+    );
   });
 });
