@@ -1,8 +1,11 @@
 //! Tauri commands exposed to the overlay UI.
 
+use copilot_audio_core::engine::AudioStatus;
+use copilot_audio_core::{Channel, DeviceInfo, DeviceSelection};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
+use crate::audio::AudioController;
 use crate::overlay::{OverlayController, OverlayStatus};
 use crate::windows::OverlayMode;
 
@@ -44,6 +47,61 @@ pub fn set_capture_exclusion(
 ) -> Result<OverlayStatus, String> {
     controller.set_capture_exclusion(&app, excluded)?;
     Ok(controller.status())
+}
+
+#[tauri::command]
+pub fn get_audio_status(audio: State<'_, AudioController>) -> Result<AudioStatus, String> {
+    audio.status()
+}
+
+/// Async so a slow device enumeration never blocks the main thread.
+#[tauri::command(async)]
+pub fn list_audio_devices(audio: State<'_, AudioController>) -> Result<Vec<DeviceInfo>, String> {
+    audio.list_devices()
+}
+
+#[tauri::command]
+pub fn start_listening(audio: State<'_, AudioController>) -> Result<AudioStatus, String> {
+    audio.start_listening()
+}
+
+#[tauri::command]
+pub fn stop_listening(audio: State<'_, AudioController>) -> Result<AudioStatus, String> {
+    audio.stop_listening()
+}
+
+#[tauri::command]
+pub fn set_audio_paused(
+    audio: State<'_, AudioController>,
+    paused: bool,
+) -> Result<AudioStatus, String> {
+    audio.set_paused(paused)
+}
+
+#[tauri::command]
+pub fn set_channel_enabled(
+    audio: State<'_, AudioController>,
+    channel: Channel,
+    enabled: bool,
+) -> Result<AudioStatus, String> {
+    audio.set_channel_enabled(channel, enabled)
+}
+
+#[tauri::command]
+pub fn set_audio_device(
+    audio: State<'_, AudioController>,
+    channel: Channel,
+    selection: DeviceSelection,
+) -> Result<AudioStatus, String> {
+    audio.select_device(channel, selection)
+}
+
+#[tauri::command]
+pub fn set_communications_mode(
+    audio: State<'_, AudioController>,
+    enabled: bool,
+) -> Result<AudioStatus, String> {
+    audio.set_communications_mode(enabled)
 }
 
 #[cfg(test)]

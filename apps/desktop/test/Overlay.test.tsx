@@ -2,7 +2,15 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OverlayBridge } from "../src/overlay/bridge";
 import { Overlay } from "../src/overlay/Overlay";
-import type { HotkeyAction, OverlayMode, OverlayStatus } from "../src/overlay/types";
+import type {
+  AudioLevels,
+  AudioStatus,
+  ChannelStatus,
+  DeviceInfo,
+  HotkeyAction,
+  OverlayMode,
+  OverlayStatus,
+} from "../src/overlay/types";
 
 function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
   return {
@@ -13,8 +21,41 @@ function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
   };
 }
 
+function channel(overrides: Partial<ChannelStatus> = {}): ChannelStatus {
+  return {
+    enabled: true,
+    state: { kind: "idle" },
+    device: null,
+    fallback: false,
+    ...overrides,
+  };
+}
+
+function audioStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
+  return {
+    listening: "idle",
+    system: channel(),
+    microphone: channel(),
+    echoSuspected: false,
+    ...overrides,
+  };
+}
+
+function levels(sysDb: number, micDb: number, overrides: Partial<AudioLevels> = {}): AudioLevels {
+  const m = (rmsDb: number, speech = false) => ({ rmsDb, peak: 0, speech, drops: 0 });
+  return { system: m(sysDb), microphone: m(micDb), echoSuspected: false, ...overrides };
+}
+
+const DEVICES: DeviceInfo[] = [
+  { id: "r1", name: "Altavoces", kind: "render", isDefault: true },
+  { id: "c1", name: "Micro USB", kind: "capture", isDefault: true },
+];
+
 function fakeBridge(initial: OverlayStatus) {
   let current = initial;
+  let audio = audioStatus();
+  let emitAudio: (s: AudioStatus) => void = () => {};
+  let emitLevels: (l: AudioLevels) => void = () => {};
   let emitStatus: (s: OverlayStatus) => void = () => {};
   let emitHotkey: (a: HotkeyAction) => void = () => {};
   const bridge = {
@@ -33,9 +74,27 @@ function fakeBridge(initial: OverlayStatus) {
       emitHotkey = h;
       return () => {};
     }),
+    getAudioStatus: vi.fn(async () => audio),
+    listAudioDevices: vi.fn(async () => DEVICES),
+    startListening: vi.fn(async () => audio),
+    stopListening: vi.fn(async () => audio),
+    setAudioPaused: vi.fn(async () => audio),
+    setChannelEnabled: vi.fn(async () => audio),
+    setAudioDevice: vi.fn(async () => audio),
+    setCommunicationsMode: vi.fn(async () => audio),
+    onAudioStatus: vi.fn(async (h: (s: AudioStatus) => void) => {
+      emitAudio = h;
+      return () => {};
+    }),
+    onAudioLevels: vi.fn(async (h: (l: AudioLevels) => void) => {
+      emitLevels = h;
+      return () => {};
+    }),
   } satisfies OverlayBridge;
   return {
     bridge,
+    pushAudio: (s: AudioStatus) => act(() => emitAudio((audio = s))),
+    pushLevels: (l: AudioLevels) => act(() => emitLevels(l)),
     pushStatus: (s: OverlayStatus) => act(() => emitStatus(s)),
     pressHotkey: (a: HotkeyAction) => act(() => emitHotkey(a)),
   };
@@ -116,13 +175,129 @@ describe("Overlay", () => {
     expect(screen.getByRole("alert").textContent).toContain("Ctrl+Alt+P");
   });
 
-  it("reacts to pause and request-suggestion hotkeys", async () => {
+  it("handles request-suggestion hotkey but never pause state", async () => {
     const { pressHotkey } = await renderOverlay();
     pressHotkey("togglePause");
-    expect(screen.getByText("Audio en pausa")).toBeTruthy();
+    expect(screen.queryByText("En pausa")).toBeNull();
     pressHotkey("requestSuggestion");
     expect(screen.getByText(/Respuesta solicitada/)).toBeTruthy();
+  });
+});
+
+describe("Overlay audio", () => {
+  it("Escuchar starts listening and Detener stops", async () => {
+    const { bridge, pushAudio } = await renderOverlay();
+    fireEvent.click(await screen.findByRole("button", { name: "Escuchar" }));
+    expect(bridge.startListening).toHaveBeenCalledTimes(1);
+    pushAudio(audioStatus({ listening: "listening" }));
+    expect(screen.queryByRole("button", { name: "Escuchar" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Detener" }));
+    expect(bridge.stopListening).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows pause only from native status and resumes through the bridge", async () => {
+    const { bridge, pushAudio, pressHotkey } = await renderOverlay();
+    pushAudio(audioStatus({ listening: "listening" }));
     pressHotkey("togglePause");
-    expect(screen.queryByText("Audio en pausa")).toBeNull();
+    expect(screen.queryByText("En pausa")).toBeNull();
+    pushAudio(audioStatus({ listening: "paused" }));
+    expect(screen.getByText("En pausa")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reanudar" }));
+    expect(bridge.setAudioPaused).toHaveBeenCalledWith(false);
+  });
+
+  it("updates the level meters", async () => {
+    const { pushAudio, pushLevels } = await renderOverlay();
+    pushAudio(audioStatus({ listening: "listening" }));
+    pushLevels(levels(-30, 0));
+    expect(screen.getByRole("meter", { name: "Nivel Sistema" }).getAttribute("aria-valuenow")).toBe(
+      "50",
+    );
+    expect(
+      screen.getByRole("meter", { name: "Nivel Micrófono" }).getAttribute("aria-valuenow"),
+    ).toBe("100");
+    pushLevels(levels(-100, -60));
+    expect(screen.getByRole("meter", { name: "Nivel Sistema" }).getAttribute("aria-valuenow")).toBe(
+      "0",
+    );
+  });
+
+  it("shows the echo badge when echo is suspected", async () => {
+    const { pushAudio } = await renderOverlay();
+    expect(screen.queryByText("Posible eco: usa auriculares")).toBeNull();
+    pushAudio(audioStatus({ listening: "listening", echoSuspected: true }));
+    expect(screen.getByText("Posible eco: usa auriculares")).toBeTruthy();
+  });
+
+  it("sends the right DeviceSelection from the device selects", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    await screen.findByRole("option", { name: "Altavoces" });
+    const sys = screen.getByLabelText("Dispositivo de Sistema");
+    expect(screen.queryByRole("option", { name: "Micro USB", hidden: false })).toBeTruthy();
+    fireEvent.change(sys, { target: { value: "r1" } });
+    expect(bridge.setAudioDevice).toHaveBeenLastCalledWith("system", {
+      kind: "specific",
+      id: "r1",
+    });
+    fireEvent.change(sys, { target: { value: "default" } });
+    expect(bridge.setAudioDevice).toHaveBeenLastCalledWith("system", { kind: "default" });
+    fireEvent.change(screen.getByLabelText("Dispositivo de Micrófono"), {
+      target: { value: "c1" },
+    });
+    expect(bridge.setAudioDevice).toHaveBeenLastCalledWith("microphone", {
+      kind: "specific",
+      id: "c1",
+    });
+  });
+
+  it("filters devices by kind", async () => {
+    await renderOverlay(status({ mode: "expanded" }));
+    await screen.findByRole("option", { name: "Altavoces" });
+    const sys = screen.getByLabelText("Dispositivo de Sistema");
+    expect(sys.textContent).not.toContain("Micro USB");
+  });
+
+  it("toggles a channel", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    fireEvent.click(await screen.findByLabelText("Activar Micrófono"));
+    expect(bridge.setChannelEnabled).toHaveBeenCalledWith("microphone", false);
+  });
+
+  it("renders channel state texts and fallback", async () => {
+    const { pushAudio } = await renderOverlay(status({ mode: "expanded" }));
+    const device = { ...DEVICES[0]!, name: "Altavoces" };
+    pushAudio(
+      audioStatus({
+        listening: "listening",
+        system: channel({ state: { kind: "capturing" }, device, fallback: true }),
+        microphone: channel({ state: { kind: "reconnecting", attempt: 2 } }),
+      }),
+    );
+    expect(screen.getByText(/Altavoces \(respaldo\)/)).toBeTruthy();
+    expect(screen.getByText(/Capturando/)).toBeTruthy();
+    expect(screen.getByText("Reconectando (intento 2)")).toBeTruthy();
+    pushAudio(
+      audioStatus({
+        system: channel({ enabled: false, state: { kind: "disabled" } }),
+        microphone: channel({ state: { kind: "error", message: "sin permiso" } }),
+      }),
+    );
+    expect(screen.getByText("Desactivado")).toBeTruthy();
+    expect(screen.getByText("Error: sin permiso")).toBeTruthy();
+  });
+
+  it("toggles communications mode (off by default)", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    const box = screen.getByLabelText(/Procesamiento de voz de Windows/) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(bridge.setCommunicationsMode).toHaveBeenCalledWith(true);
+  });
+
+  it("shows command errors non-intrusively", async () => {
+    const { bridge } = await renderOverlay();
+    bridge.startListening.mockRejectedValueOnce("Sin dispositivo");
+    fireEvent.click(await screen.findByRole("button", { name: "Escuchar" }));
+    await screen.findByText(/Sin dispositivo/);
   });
 });

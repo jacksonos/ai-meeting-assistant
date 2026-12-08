@@ -1,6 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { AppInfo, HotkeyAction, OverlayMode, OverlayStatus } from "./types";
+import type {
+  AppInfo,
+  AudioChannel,
+  AudioLevels,
+  AudioStatus,
+  DeviceInfo,
+  DeviceSelection,
+  HotkeyAction,
+  OverlayMode,
+  OverlayStatus,
+} from "./types";
 
 type Unlisten = () => void;
 
@@ -12,6 +22,16 @@ export interface OverlayBridge {
   setCaptureExclusion(excluded: boolean): Promise<OverlayStatus>;
   onStatus(handler: (status: OverlayStatus) => void): Promise<Unlisten>;
   onHotkey(handler: (action: HotkeyAction) => void): Promise<Unlisten>;
+  getAudioStatus(): Promise<AudioStatus>;
+  listAudioDevices(): Promise<DeviceInfo[]>;
+  startListening(): Promise<AudioStatus>;
+  stopListening(): Promise<AudioStatus>;
+  setAudioPaused(paused: boolean): Promise<AudioStatus>;
+  setChannelEnabled(channel: AudioChannel, enabled: boolean): Promise<AudioStatus>;
+  setAudioDevice(channel: AudioChannel, selection: DeviceSelection): Promise<AudioStatus>;
+  setCommunicationsMode(enabled: boolean): Promise<AudioStatus>;
+  onAudioStatus(handler: (status: AudioStatus) => void): Promise<Unlisten>;
+  onAudioLevels(handler: (levels: AudioLevels) => void): Promise<Unlisten>;
 }
 
 export const tauriBridge: OverlayBridge = {
@@ -22,4 +42,16 @@ export const tauriBridge: OverlayBridge = {
   onStatus: (handler) => listen<OverlayStatus>("overlay://status", (e) => handler(e.payload)),
   onHotkey: (handler) =>
     listen<{ action: HotkeyAction }>("overlay://hotkey", (e) => handler(e.payload.action)),
+  getAudioStatus: () => invoke<AudioStatus>("get_audio_status"),
+  listAudioDevices: () => invoke<DeviceInfo[]>("list_audio_devices"),
+  startListening: () => invoke<AudioStatus>("start_listening"),
+  stopListening: () => invoke<AudioStatus>("stop_listening"),
+  setAudioPaused: (paused) => invoke<AudioStatus>("set_audio_paused", { paused }),
+  setChannelEnabled: (channel, enabled) =>
+    invoke<AudioStatus>("set_channel_enabled", { channel, enabled }),
+  setAudioDevice: (channel, selection) =>
+    invoke<AudioStatus>("set_audio_device", { channel, selection }),
+  setCommunicationsMode: (enabled) => invoke<AudioStatus>("set_communications_mode", { enabled }),
+  onAudioStatus: (handler) => listen<AudioStatus>("audio://status", (e) => handler(e.payload)),
+  onAudioLevels: (handler) => listen<AudioLevels>("audio://levels", (e) => handler(e.payload)),
 };

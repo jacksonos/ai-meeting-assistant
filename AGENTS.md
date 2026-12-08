@@ -16,15 +16,15 @@ Keep it short and factual: only what an agent cannot infer from the code.
 
 Run from the repo root.
 
-| Purpose                          | Command                                                                                                                                              |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Install deps                     | `pnpm install`                                                                                                                                       |
-| Test                             | `pnpm test`                                                                                                                                          |
-| Lint                             | `pnpm lint && pnpm format:check`                                                                                                                     |
-| Typecheck                        | `pnpm typecheck && pnpm contracts:check`                                                                                                             |
-| Build                            | `pnpm build`                                                                                                                                         |
-| Rust test/lint (Linux/WSL)       | `cargo fmt --all --check && cargo clippy -p copilot-contracts --all-targets -- -D warnings && cargo test -p copilot-contracts`                       |
-| Rust test/lint (Windows/CI only) | `pnpm --filter @copilot/desktop build && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` |
+| Purpose                          | Command                                                                                                                                                                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Install deps                     | `pnpm install`                                                                                                                                                                                           |
+| Test                             | `pnpm test`                                                                                                                                                                                              |
+| Lint                             | `pnpm lint && pnpm format:check`                                                                                                                                                                         |
+| Typecheck                        | `pnpm typecheck && pnpm contracts:check`                                                                                                                                                                 |
+| Build                            | `pnpm build`                                                                                                                                                                                             |
+| Rust test/lint (Linux/WSL)       | `cargo fmt --all --check && cargo clippy -p copilot-contracts -p copilot-audio-core --all-targets --all-features -- -D warnings && cargo test -p copilot-contracts -p copilot-audio-core --all-features` |
+| Rust test/lint (Windows/CI only) | `pnpm --filter @copilot/desktop build && cargo fmt --all --check && cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features`                       |
 
 > Agents rely on these rows (`test-runner` runs them as listed). Mark unknown ones `_TBD_`; never guess.
 

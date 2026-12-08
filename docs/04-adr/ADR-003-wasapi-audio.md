@@ -10,7 +10,7 @@ related: [../01-architecture/desktop/audio-engine.md, ../05-plan/milestones/M2-a
 
 ## Estado
 
-proposed
+proposed. El diseño detallado y las alternativas están en [ADR-015](ADR-015-audio-engine-design.md).
 
 ## Contexto
 

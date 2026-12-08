@@ -31,7 +31,57 @@ export interface AppInfo {
 /** Defaults from ADR-014, shown in the UI. Source of truth: src-tauri/src/hotkeys. */
 export const HOTKEYS: { accelerator: string; label: string; action?: HotkeyAction }[] = [
   { accelerator: "Ctrl+Alt+Space", label: "Mostrar / ocultar", action: "toggleVisibility" },
-  { accelerator: "Ctrl+Alt+P", label: "Pausar / reanudar audio", action: "togglePause" },
+  { accelerator: "Ctrl+Alt+P", label: "Pausar / reanudar escucha", action: "togglePause" },
   { accelerator: "Ctrl+Alt+Enter", label: "Pedir respuesta", action: "requestSuggestion" },
   { accelerator: "Esc", label: "Cerrar vista expandida (con el overlay enfocado)" },
 ];
+
+// Audio IPC: mirrors audio-core (engine.rs, supervisor.rs, meter.rs, backend.rs) JSON.
+
+export type ListeningState = "idle" | "listening" | "paused";
+export type AudioChannel = "system" | "microphone";
+export type DeviceKind = "render" | "capture";
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  kind: DeviceKind;
+  isDefault: boolean;
+}
+
+export type DeviceSelection = { kind: "default" } | { kind: "specific"; id: string };
+
+export type ChannelState =
+  | { kind: "disabled" }
+  | { kind: "idle" }
+  | { kind: "starting" }
+  | { kind: "capturing" }
+  | { kind: "reconnecting"; attempt: number }
+  | { kind: "error"; message: string };
+
+export interface ChannelStatus {
+  enabled: boolean;
+  state: ChannelState;
+  device: DeviceInfo | null;
+  fallback: boolean;
+}
+
+export interface AudioStatus {
+  listening: ListeningState;
+  system: ChannelStatus;
+  microphone: ChannelStatus;
+  echoSuspected: boolean;
+}
+
+export interface MeterSnapshot {
+  rmsDb: number;
+  peak: number;
+  speech: boolean;
+  drops: number;
+}
+
+export interface AudioLevels {
+  system: MeterSnapshot;
+  microphone: MeterSnapshot;
+  echoSuspected: boolean;
+}
