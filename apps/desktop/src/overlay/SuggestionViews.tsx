@@ -140,9 +140,7 @@ export function SuggestionPanel({ suggestions }: { suggestions: SuggestionState 
           <select
             aria-label="Personalidad de respuesta"
             value={preferences.style}
-            onChange={(e) =>
-              updatePreferences({ style: e.target.value as SuggestionStyle })
-            }
+            onChange={(e) => updatePreferences({ style: e.target.value as SuggestionStyle })}
             className="rounded bg-neutral-800 px-1.5 py-0.5 text-white"
           >
             <option value="technical">Técnica</option>
@@ -157,9 +155,7 @@ export function SuggestionPanel({ suggestions }: { suggestions: SuggestionState 
           <select
             aria-label="Profundidad de respuesta"
             value={preferences.depth}
-            onChange={(e) =>
-              updatePreferences({ depth: e.target.value as SuggestionDepth })
-            }
+            onChange={(e) => updatePreferences({ depth: e.target.value as SuggestionDepth })}
             className="rounded bg-neutral-800 px-1.5 py-0.5 text-white"
           >
             <option value="short">Corta</option>
@@ -173,9 +169,7 @@ export function SuggestionPanel({ suggestions }: { suggestions: SuggestionState 
           <select
             aria-label="Perfil de modelo"
             value={preferences.modelProfile}
-            onChange={(e) =>
-              updatePreferences({ modelProfile: e.target.value as ModelProfile })
-            }
+            onChange={(e) => updatePreferences({ modelProfile: e.target.value as ModelProfile })}
             className="rounded bg-neutral-800 px-1.5 py-0.5 text-white"
           >
             <option value="ultra_fast">Ultra rápido</option>

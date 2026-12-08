@@ -1,11 +1,7 @@
 import type { LatencyMetrics, PhaseLatencySummary } from "@copilot/contracts";
 
 export type LatencyPhase =
-  | "transcriptionToken"
-  | "wsIngest"
-  | "questionDetection"
-  | "llmTtft"
-  | "llmTotal";
+  "transcriptionToken" | "wsIngest" | "questionDetection" | "llmTtft" | "llmTotal";
 
 const DEFAULT_WINDOW_SIZE = 500;
 

@@ -93,7 +93,8 @@ export function registerSuggestionRoutes(
       ...(typeof body.depth === "string" && DEPTHS.has(body.depth as SuggestionDepth)
         ? { depth: body.depth as SuggestionDepth }
         : {}),
-      ...(typeof body.language === "string" && LANGUAGES.has(body.language as TranscriptionLanguageMode)
+      ...(typeof body.language === "string" &&
+      LANGUAGES.has(body.language as TranscriptionLanguageMode)
         ? { language: body.language as TranscriptionLanguageMode }
         : {}),
       ...(typeof body.modelProfile === "string" && PROFILES.has(body.modelProfile as ModelProfile)

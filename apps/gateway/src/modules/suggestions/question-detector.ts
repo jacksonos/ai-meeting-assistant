@@ -38,11 +38,13 @@ export class QuestionDetector {
   private readonly latency: LatencyTracker | undefined;
   private readonly recentBySession = new Map<string, Map<string, number>>();
 
-  constructor(options: {
-    cooldownMs?: number;
-    now?: () => number;
-    latency?: LatencyTracker;
-  } = {}) {
+  constructor(
+    options: {
+      cooldownMs?: number;
+      now?: () => number;
+      latency?: LatencyTracker;
+    } = {},
+  ) {
     this.cooldownMs = options.cooldownMs ?? DEFAULT_COOLDOWN_MS;
     this.now = options.now ?? (() => Date.now());
     this.latency = options.latency;

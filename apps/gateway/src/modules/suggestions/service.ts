@@ -77,10 +77,7 @@ export class SuggestionService {
     return this.prefsBySubject.get(subject) ?? { ...DEFAULT_PREFS };
   }
 
-  setPreferences(
-    subject: string,
-    patch: Partial<SuggestionPreferences>,
-  ): SuggestionPreferences {
+  setPreferences(subject: string, patch: Partial<SuggestionPreferences>): SuggestionPreferences {
     const next: SuggestionPreferences = {
       ...this.getPreferences(subject),
       ...patch,
@@ -118,10 +115,7 @@ export class SuggestionService {
     return true;
   }
 
-  async requestSuggestion(
-    subject: string,
-    input: RequestSuggestionInput,
-  ): Promise<Suggestion> {
+  async requestSuggestion(subject: string, input: RequestSuggestionInput): Promise<Suggestion> {
     const prefs = this.getPreferences(subject);
     const resolvedPrefs: SuggestionPreferences = {
       style: input.style ?? prefs.style,
@@ -140,9 +134,7 @@ export class SuggestionService {
       "Resume el punto actual y sugiere la mejor respuesta.";
 
     const questionText =
-      input.question && input.question.trim().length > 0
-        ? input.question.trim()
-        : fallbackQuestion;
+      input.question && input.question.trim().length > 0 ? input.question.trim() : fallbackQuestion;
 
     const question: Question = {
       id: `q-${randomUUID()}`,

@@ -37,10 +37,7 @@ const DEFAULT_PREFS: SuggestionPreferences = {
   modelProfile: "ultra_fast",
 };
 
-export function useSuggestions(
-  bridge: OverlayBridge,
-  sessionId: string | null,
-): SuggestionState {
+export function useSuggestions(bridge: OverlayBridge, sessionId: string | null): SuggestionState {
   const [activeQuestion, setActiveQuestion] = useState<Question | null>(null);
   const [current, setCurrent] = useState<ActiveSuggestion | null>(null);
   const [selectedRank, setSelectedRank] = useState(1);
@@ -139,9 +136,7 @@ export function useSuggestions(
         }
         case "suggestion.cancelled": {
           const c = ev.payload;
-          setCurrent((cur) =>
-            cur && cur.id === c.id ? { ...cur, status: "cancelled" } : cur,
-          );
+          setCurrent((cur) => (cur && cur.id === c.id ? { ...cur, status: "cancelled" } : cur));
           break;
         }
         case "error":
