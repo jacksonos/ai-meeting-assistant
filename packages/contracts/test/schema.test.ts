@@ -108,4 +108,74 @@ describe("contracts schema", () => {
     expect(validateSessionInfo(session)).toBe(true);
     expect(validateUsageSummary(usage)).toBe(true);
   });
+
+  it("validates question and suggestion CopilotEvent variants", () => {
+    const events: CopilotEvent[] = [
+      {
+        type: "question.detected",
+        payload: {
+          id: "q-1",
+          sessionId: "s-1",
+          text: "¿Cómo escalamos esto?",
+          source: "system",
+          timestamp: 1000,
+          language: "es",
+        },
+      },
+      {
+        type: "suggestion.started",
+        payload: {
+          id: "sug-1",
+          sessionId: "s-1",
+          questionId: "q-1",
+          style: "technical",
+          depth: "medium",
+          modelId: "openai:gpt-4o",
+          status: "streaming",
+          alternatives: [],
+          timestamp: 1001,
+        },
+      },
+      {
+        type: "suggestion.delta",
+        payload: {
+          id: "sug-1",
+          sessionId: "s-1",
+          questionId: "q-1",
+          delta: "[ALT 1] ",
+          text: "[ALT 1] ",
+          alternatives: [{ rank: 1, label: "Opción 1", text: "" }],
+        },
+      },
+      {
+        type: "suggestion.completed",
+        payload: {
+          id: "sug-1",
+          sessionId: "s-1",
+          questionId: "q-1",
+          style: "technical",
+          depth: "medium",
+          modelId: "openai:gpt-4o",
+          status: "completed",
+          alternatives: [
+            { rank: 1, label: "Opción 1", text: "Usar particionado horizontal." },
+            { rank: 2, label: "Opción 2", text: "Añadir réplicas de lectura." },
+            { rank: 3, label: "Opción 3", text: "Cachear en memoria." },
+          ],
+          timestamp: 1200,
+        },
+      },
+      {
+        type: "suggestion.cancelled",
+        payload: {
+          id: "sug-1",
+          sessionId: "s-1",
+          questionId: "q-1",
+        },
+      },
+    ];
+    for (const ev of events) {
+      expect(validateEvent(ev)).toBe(true);
+    }
+  });
 });

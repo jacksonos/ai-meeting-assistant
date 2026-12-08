@@ -99,4 +99,49 @@ mod tests {
         let usage: UsageSummary = serde_json::from_value(usage_json.clone()).expect("valid usage");
         assert_eq!(serde_json::to_value(&usage).unwrap(), usage_json);
     }
+
+    #[test]
+    fn question_and_suggestion_events_round_trip() {
+        let events = vec![
+            serde_json::json!({
+                "type": "question.detected",
+                "payload": {
+                    "id": "q-1",
+                    "sessionId": "s-1",
+                    "text": "What is the SLA?",
+                    "source": "system",
+                    "timestamp": 100_u64,
+                    "language": "en"
+                }
+            }),
+            serde_json::json!({
+                "type": "suggestion.completed",
+                "payload": {
+                    "id": "sug-1",
+                    "sessionId": "s-1",
+                    "questionId": "q-1",
+                    "style": "executive",
+                    "depth": "short",
+                    "modelId": "openai:gpt-4o-mini",
+                    "status": "completed",
+                    "alternatives": [
+                        { "rank": 1, "label": "Opción 1", "text": "99.9% uptime SLA." }
+                    ],
+                    "timestamp": 200_u64
+                }
+            }),
+            serde_json::json!({
+                "type": "suggestion.cancelled",
+                "payload": {
+                    "id": "sug-1",
+                    "sessionId": "s-1",
+                    "questionId": "q-1"
+                }
+            }),
+        ];
+        for json in events {
+            let ev: CopilotEvent = serde_json::from_value(json.clone()).expect("valid event");
+            assert_eq!(serde_json::to_value(&ev).unwrap(), json);
+        }
+    }
 }
