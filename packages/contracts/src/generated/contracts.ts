@@ -16,6 +16,13 @@ export type TranscriptSource = "system" | "microphone";
  */
 export type TranscriptStatus = "partial" | "final";
 /**
+ * Language mode for transcription: automatic ES/EN detection or forced language.
+ *
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "TranscriptionLanguageMode".
+ */
+export type TranscriptionLanguageMode = "auto" | "es" | "en";
+/**
  * Realtime WebSocket event. M0 covers transcript and error events; question/suggestion events are added in M4 (docs/02-api/realtime-events.md).
  *
  * This interface was referenced by `Contracts`'s JSON-Schema
@@ -62,4 +69,32 @@ export interface ErrorInfo {
   code: string;
   message: string;
   retryable?: boolean;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "TranscriptionTokenRequest".
+ */
+export interface TranscriptionTokenRequest {
+  sessionId: string;
+  channel: TranscriptSource;
+  language?: TranscriptionLanguageMode;
+  /**
+   * Optional technical vocabulary hints for the ASR provider.
+   */
+  prompt?: string;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "TranscriptionTokenResponse".
+ */
+export interface TranscriptionTokenResponse {
+  provider: string;
+  token: string;
+  /**
+   * Unix epoch in milliseconds.
+   */
+  expiresAt: number;
+  endpoint: string;
+  model: string;
+  sampleRate: number;
 }

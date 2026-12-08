@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { Ajv } from "ajv";
 import schema from "../schemas/contracts.schema.json" with { type: "json" };
-import type { CopilotEvent } from "../src/index.ts";
+import type {
+  CopilotEvent,
+  TranscriptionTokenRequest,
+  TranscriptionTokenResponse,
+} from "../src/index.ts";
 
 const ajv = new Ajv({ strict: true, allErrors: true });
 ajv.addSchema(schema);
 const validateEvent = ajv.getSchema(`${schema.$id}#/definitions/CopilotEvent`)!;
+const validateTokenReq = ajv.getSchema(`${schema.$id}#/definitions/TranscriptionTokenRequest`)!;
+const validateTokenRes = ajv.getSchema(`${schema.$id}#/definitions/TranscriptionTokenResponse`)!;
 
 describe("contracts schema", () => {
   it("accepts a well-formed transcript event", () => {
@@ -40,5 +46,26 @@ describe("contracts schema", () => {
       },
     };
     expect(validateEvent(event)).toBe(false);
+  });
+
+  it("validates TranscriptionTokenRequest and TranscriptionTokenResponse", () => {
+    const req: TranscriptionTokenRequest = {
+      sessionId: "sess-1",
+      channel: "system",
+      language: "auto",
+      prompt: "Kubernetes, Fastify",
+    };
+    const res: TranscriptionTokenResponse = {
+      provider: "openai",
+      token: "ek_test_123",
+      expiresAt: 1_700_000_600_000,
+      endpoint: "wss://api.openai.com/v1/realtime?intent=transcription",
+      model: "gpt-4o-transcribe",
+      sampleRate: 24000,
+    };
+    expect(validateTokenReq(req)).toBe(true);
+    expect(validateTokenRes(res)).toBe(true);
+    expect(validateTokenReq({ sessionId: "", channel: "system" })).toBe(false);
+    expect(validateTokenReq({ sessionId: "s", channel: "system", language: "fr" })).toBe(false);
   });
 });

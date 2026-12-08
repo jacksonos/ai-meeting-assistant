@@ -34,4 +34,29 @@ mod tests {
         });
         assert!(serde_json::from_value::<TranscriptSegment>(json).is_err());
     }
+
+    #[test]
+    fn transcription_token_contracts_round_trip() {
+        let req_json = serde_json::json!({
+            "sessionId": "sess-1",
+            "channel": "system",
+            "language": "auto",
+            "prompt": "Fastify, WASAPI"
+        });
+        let req: TranscriptionTokenRequest =
+            serde_json::from_value(req_json.clone()).expect("valid token request");
+        assert_eq!(serde_json::to_value(&req).unwrap(), req_json);
+
+        let res_json = serde_json::json!({
+            "provider": "openai",
+            "token": "ek_123",
+            "expiresAt": 1_700_000_600_000_u64,
+            "endpoint": "wss://api.openai.com/v1/realtime?intent=transcription",
+            "model": "gpt-4o-transcribe",
+            "sampleRate": 24000
+        });
+        let res: TranscriptionTokenResponse =
+            serde_json::from_value(res_json.clone()).expect("valid token response");
+        assert_eq!(serde_json::to_value(&res).unwrap(), res_json);
+    }
 }
