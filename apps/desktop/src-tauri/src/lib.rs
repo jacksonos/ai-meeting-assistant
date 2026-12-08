@@ -6,6 +6,7 @@ mod audio;
 mod commands;
 mod hotkeys;
 mod overlay;
+mod storage;
 mod suggestions;
 mod transcription;
 mod windows;
@@ -14,6 +15,7 @@ use tauri::Manager;
 
 use audio::AudioController;
 use overlay::OverlayController;
+use storage::StorageController;
 use suggestions::SuggestionController;
 use transcription::TranscriptionController;
 
@@ -25,6 +27,7 @@ pub fn run() {
         .manage(AudioController::default())
         .manage(TranscriptionController::default())
         .manage(SuggestionController::default())
+        .manage(StorageController::default())
         .setup(|app| {
             let handle = app.handle();
             let controller = app.state::<OverlayController>();
@@ -33,6 +36,13 @@ pub fn run() {
                 .init(handle, &app.state::<AudioController>());
             app.state::<SuggestionController>()
                 .init(handle, &app.state::<TranscriptionController>());
+            app.state::<StorageController>().init(
+                handle,
+                &app.state::<OverlayController>(),
+                &app.state::<AudioController>(),
+                &app.state::<TranscriptionController>(),
+                &app.state::<SuggestionController>(),
+            );
             app.state::<AudioController>().init(handle);
             let failures = hotkeys::register_defaults(handle);
             for failure in &failures {
@@ -62,6 +72,13 @@ pub fn run() {
             commands::request_suggestion,
             commands::cancel_suggestion,
             commands::set_suggestion_preferences,
+            commands::get_app_settings,
+            commands::set_history_enabled,
+            commands::list_history_sessions,
+            commands::delete_history_session,
+            commands::clear_history,
+            commands::list_models,
+            commands::check_for_updates,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

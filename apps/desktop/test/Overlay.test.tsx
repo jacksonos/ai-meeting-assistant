@@ -3,18 +3,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OverlayBridge } from "../src/overlay/bridge";
 import { Overlay } from "../src/overlay/Overlay";
 import type {
+  AppSettings,
   AudioLevels,
   AudioStatus,
   ChannelStatus,
   CopilotEvent,
   DeviceInfo,
+  HistorySessionSummary,
   HotkeyAction,
+  ModelsResponse,
   OverlayMode,
   OverlayStatus,
   SuggestionPreferences,
   TranscriptSegment,
   TranscriptionConfigUpdate,
   TranscriptionStatus,
+  UpdateStatus,
 } from "../src/overlay/types";
 
 function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
@@ -71,6 +75,20 @@ function fakeBridge(initial: OverlayStatus) {
   let current = initial;
   let audio = audioStatus();
   let transcription = transcriptionStatus();
+  let settings: AppSettings = {
+    captureExcluded: true,
+    communicationsMode: false,
+    historyEnabled: false,
+    language: "auto",
+    vocabularyPrompt: "",
+    suggestionStyle: "technical",
+    suggestionDepth: "medium",
+    modelProfile: "ultra_fast",
+    gatewayUrl: "http://127.0.0.1:8080",
+  };
+  let history: HistorySessionSummary[] = [
+    { id: "s-old", startedAt: 100, endedAt: 200, segmentCount: 4 },
+  ];
   let emitAudio: (s: AudioStatus) => void = () => {};
   let emitLevels: (l: AudioLevels) => void = () => {};
   let emitStatus: (s: OverlayStatus) => void = () => {};
@@ -134,6 +152,41 @@ function fakeBridge(initial: OverlayStatus) {
       emitSuggestionEvent = h;
       return () => {};
     }),
+    getAppSettings: vi.fn(async () => settings),
+    setHistoryEnabled: vi.fn(async (enabled: boolean) => {
+      settings = { ...settings, historyEnabled: enabled };
+      return settings;
+    }),
+    listHistorySessions: vi.fn(async () => history),
+    deleteHistorySession: vi.fn(async (id: string) => {
+      history = history.filter((h) => h.id !== id);
+      return true;
+    }),
+    clearHistory: vi.fn(async () => {
+      history = [];
+    }),
+    listModels: vi.fn(
+      async (): Promise<ModelsResponse> => ({
+        models: [
+          {
+            id: "openai:gpt-4o-mini",
+            provider: "openai",
+            model: "gpt-4o-mini",
+            profile: "ultra_fast",
+            available: true,
+          },
+        ],
+      }),
+    ),
+    checkForUpdates: vi.fn(
+      async (): Promise<UpdateStatus> => ({
+        currentVersion: "0.1.0",
+        latestVersion: "0.2.0",
+        updateAvailable: true,
+        releaseUrl: "https://github.com/jacksonos/ai-meeting-assistant/releases",
+        notes: null,
+      }),
+    ),
   } satisfies OverlayBridge;
   return {
     bridge,
@@ -543,5 +596,25 @@ describe("Overlay suggestions", () => {
     expect(bridge.setSuggestionPreferences).toHaveBeenLastCalledWith(
       expect.objectContaining({ style: "executive", depth: "deep", modelProfile: "balanced" }),
     );
+  });
+});
+
+describe("Overlay release settings", () => {
+  it("keeps history off by default, toggles it, clears history, lists models and checks updates", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    const box = screen.getByLabelText(/Guardar historial localmente/) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    expect(bridge.setHistoryEnabled).toHaveBeenCalledWith(true);
+
+    await screen.findByText("Sesiones guardadas: 1");
+    fireEvent.click(screen.getByRole("button", { name: "Borrar historial" }));
+    expect(bridge.clearHistory).toHaveBeenCalledTimes(1);
+    await screen.findByText("Sesiones guardadas: 0");
+
+    await screen.findByText("openai:gpt-4o-mini");
+
+    fireEvent.click(screen.getByRole("button", { name: "Buscar actualizaciones" }));
+    await screen.findByText(/Nueva versión disponible: v0.2.0/);
   });
 });

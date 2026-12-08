@@ -3,8 +3,10 @@
 use copilot_audio_core::engine::AudioStatus;
 use copilot_audio_core::{Channel, DeviceInfo, DeviceSelection};
 use copilot_contracts::{
-    ModelProfile, SuggestionDepth, SuggestionStyle, TranscriptionLanguageMode,
+    ModelProfile, ModelsResponse, SuggestionDepth, SuggestionStyle, TranscriptionLanguageMode,
 };
+use copilot_storage::updates::UpdateStatus;
+use copilot_storage::{AppSettings, HistorySessionSummary};
 use copilot_transcription_core::TranscriptionStatus;
 use copilot_transcription_core::realtime_client::SuggestionPreferencesPayload;
 use serde::Serialize;
@@ -12,6 +14,7 @@ use tauri::{AppHandle, State};
 
 use crate::audio::AudioController;
 use crate::overlay::{OverlayController, OverlayStatus};
+use crate::storage::StorageController;
 use crate::suggestions::SuggestionController;
 use crate::transcription::TranscriptionController;
 use crate::windows::OverlayMode;
@@ -50,9 +53,11 @@ pub fn set_overlay_mode(
 pub fn set_capture_exclusion(
     app: AppHandle,
     controller: State<'_, OverlayController>,
+    storage: State<'_, StorageController>,
     excluded: bool,
 ) -> Result<OverlayStatus, String> {
     controller.set_capture_exclusion(&app, excluded)?;
+    let _ = storage.update_settings(|s| s.capture_excluded = excluded);
     Ok(controller.status())
 }
 
@@ -106,9 +111,12 @@ pub fn set_audio_device(
 #[tauri::command]
 pub fn set_communications_mode(
     audio: State<'_, AudioController>,
+    storage: State<'_, StorageController>,
     enabled: bool,
 ) -> Result<AudioStatus, String> {
-    audio.set_communications_mode(enabled)
+    let status = audio.set_communications_mode(enabled)?;
+    let _ = storage.update_settings(|s| s.communications_mode = enabled);
+    Ok(status)
 }
 
 #[tauri::command]
@@ -121,10 +129,16 @@ pub fn get_transcription_status(
 #[tauri::command]
 pub fn set_transcription_config(
     transcription: State<'_, TranscriptionController>,
+    storage: State<'_, StorageController>,
     language: TranscriptionLanguageMode,
     vocabulary_prompt: String,
 ) -> Result<TranscriptionStatus, String> {
-    transcription.set_config(language, vocabulary_prompt)
+    let status = transcription.set_config(language, vocabulary_prompt.clone())?;
+    let _ = storage.update_settings(|s| {
+        s.language = language;
+        s.vocabulary_prompt = vocabulary_prompt;
+    });
+    Ok(status)
 }
 
 #[tauri::command(async)]
@@ -149,12 +163,69 @@ pub fn cancel_suggestion(
 #[tauri::command(async)]
 pub fn set_suggestion_preferences(
     suggestions: State<'_, SuggestionController>,
+    storage: State<'_, StorageController>,
     style: SuggestionStyle,
     depth: SuggestionDepth,
     language: TranscriptionLanguageMode,
     model_profile: ModelProfile,
 ) -> Result<SuggestionPreferencesPayload, String> {
-    suggestions.set_preferences(style, depth, language, model_profile)
+    let res = suggestions.set_preferences(style, depth, language, model_profile)?;
+    let _ = storage.update_settings(|s| {
+        s.suggestion_style = style;
+        s.suggestion_depth = depth;
+        s.language = language;
+        s.model_profile = model_profile;
+    });
+    Ok(res)
+}
+
+#[tauri::command]
+pub fn get_app_settings(storage: State<'_, StorageController>) -> Result<AppSettings, String> {
+    storage.get_settings()
+}
+
+#[tauri::command]
+pub fn set_history_enabled(
+    storage: State<'_, StorageController>,
+    enabled: bool,
+) -> Result<AppSettings, String> {
+    storage.update_settings(|s| s.history_enabled = enabled)
+}
+
+#[tauri::command]
+pub fn list_history_sessions(
+    storage: State<'_, StorageController>,
+) -> Result<Vec<HistorySessionSummary>, String> {
+    storage.list_history_sessions()
+}
+
+#[tauri::command]
+pub fn delete_history_session(
+    storage: State<'_, StorageController>,
+    session_id: String,
+) -> Result<bool, String> {
+    storage.delete_history_session(&session_id)
+}
+
+#[tauri::command]
+pub fn clear_history(storage: State<'_, StorageController>) -> Result<(), String> {
+    storage.clear_history()
+}
+
+#[tauri::command(async)]
+pub fn list_models(
+    storage: State<'_, StorageController>,
+    transcription: State<'_, TranscriptionController>,
+) -> ModelsResponse {
+    storage.list_models(&transcription)
+}
+
+#[tauri::command(async)]
+pub fn check_for_updates(
+    storage: State<'_, StorageController>,
+    transcription: State<'_, TranscriptionController>,
+) -> Result<UpdateStatus, String> {
+    storage.check_for_updates(&transcription)
 }
 
 #[cfg(test)]

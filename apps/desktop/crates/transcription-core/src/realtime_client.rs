@@ -8,8 +8,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use copilot_contracts::{
-    CopilotEvent, ModelProfile, Suggestion, SuggestionDepth, SuggestionStyle, TranscriptSegment,
-    TranscriptStatus, TranscriptionLanguageMode,
+    CopilotEvent, ModelProfile, ModelsResponse, Suggestion, SuggestionDepth, SuggestionStyle,
+    TranscriptSegment, TranscriptStatus, TranscriptionLanguageMode,
 };
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -260,6 +260,74 @@ impl GatewayRealtimeClient {
             resp.json::<SuggestionPreferencesPayload>()
                 .await
                 .map_err(|e| format!("Respuesta inválida del gateway: {e}"))
+        })
+    }
+
+    pub fn list_models(&self) -> Result<ModelsResponse, String> {
+        let rt = self
+            .rt
+            .as_ref()
+            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        let url = format!("{}/v1/models", self.gateway_url.trim_end_matches('/'));
+        rt.block_on(async {
+            let token = resolve_bearer(
+                &self.http,
+                &self.gateway_url,
+                &self.bearer,
+                self.api_key.as_deref(),
+            )
+            .await
+            .ok_or_else(|| "No se pudo autenticar con el gateway".to_string())?;
+
+            let resp = self
+                .http
+                .get(&url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .map_err(|e| format!("Error al listar modelos: {e}"))?;
+
+            if !resp.status().is_success() {
+                return Err(format!("El gateway devolvió HTTP {}", resp.status()));
+            }
+            resp.json::<ModelsResponse>()
+                .await
+                .map_err(|e| format!("Respuesta inválida del gateway: {e}"))
+        })
+    }
+
+    pub fn fetch_update_manifest(
+        &self,
+        manifest_url: &str,
+    ) -> Result<(String, Option<String>, Option<String>), String> {
+        let rt = self
+            .rt
+            .as_ref()
+            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        #[derive(Deserialize)]
+        struct Manifest {
+            version: String,
+            url: Option<String>,
+            notes: Option<String>,
+        }
+        rt.block_on(async {
+            let resp = self
+                .http
+                .get(manifest_url)
+                .send()
+                .await
+                .map_err(|e| format!("No se pudo consultar actualizaciones: {e}"))?;
+            if !resp.status().is_success() {
+                return Err(format!(
+                    "Servidor de actualizaciones devolvió HTTP {}",
+                    resp.status()
+                ));
+            }
+            let m = resp
+                .json::<Manifest>()
+                .await
+                .map_err(|e| format!("Manifiesto de actualización inválido: {e}"))?;
+            Ok((m.version, m.url, m.notes))
         })
     }
 

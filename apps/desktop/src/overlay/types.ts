@@ -1,6 +1,8 @@
 import type {
   CopilotEvent,
+  ModelInfo,
   ModelProfile,
+  ModelsResponse,
   Question,
   Suggestion,
   SuggestionAlternative,
@@ -13,7 +15,9 @@ import type {
 
 export type {
   CopilotEvent,
+  ModelInfo,
   ModelProfile,
+  ModelsResponse,
   Question,
   Suggestion,
   SuggestionAlternative,
@@ -139,4 +143,31 @@ export interface SuggestionPreferences {
   depth: SuggestionDepth;
   language: TranscriptionLanguageMode;
   modelProfile: ModelProfile;
+}
+
+export interface AppSettings {
+  captureExcluded: boolean;
+  communicationsMode: boolean;
+  historyEnabled: boolean;
+  language: TranscriptionLanguageMode;
+  vocabularyPrompt: string;
+  suggestionStyle: SuggestionStyle;
+  suggestionDepth: SuggestionDepth;
+  modelProfile: ModelProfile;
+  gatewayUrl: string;
+}
+
+export interface HistorySessionSummary {
+  id: string;
+  startedAt: number;
+  endedAt: number;
+  segmentCount: number;
+}
+
+export interface UpdateStatus {
+  currentVersion: string;
+  latestVersion: string | null;
+  updateAvailable: boolean;
+  releaseUrl: string | null;
+  notes: string | null;
 }
