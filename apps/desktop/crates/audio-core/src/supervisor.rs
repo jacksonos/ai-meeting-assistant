@@ -26,6 +26,9 @@ pub const BACKOFF: [Duration; 5] = [
     Duration::from_secs(5),
 ];
 
+/// A channel must capture this long without error before the backoff resets.
+pub const STABLE_AFTER: Duration = Duration::from_secs(5);
+
 /// Delay before reconnect attempt `attempt` (1-based).
 pub fn backoff_delay(attempt: u32) -> Duration {
     BACKOFF[(attempt.max(1) as usize - 1).min(BACKOFF.len() - 1)]
@@ -73,6 +76,8 @@ pub struct ChannelStatus {
 pub enum TimerId {
     DefaultDebounce,
     Reconnect(Channel),
+    /// The channel has been Capturing for [`STABLE_AFTER`]: reset the backoff.
+    Stable(Channel),
 }
 
 /// Input of the reducer.
@@ -117,6 +122,7 @@ struct ChannelCtl {
     fallback: bool,
     attempts: u32,
     retry_at: Option<Instant>,
+    stable_at: Option<Instant>,
 }
 
 impl Default for ChannelCtl {
@@ -129,6 +135,7 @@ impl Default for ChannelCtl {
             fallback: false,
             attempts: 0,
             retry_at: None,
+            stable_at: None,
         }
     }
 }
@@ -230,6 +237,7 @@ impl State {
     fn open_channel(&mut self, channel: Channel, out: &mut Vec<Action>) {
         let c = &mut self.channels[idx(channel)];
         c.retry_at = None;
+        c.stable_at = None;
         c.state = ChannelState::Starting;
         c.device = None;
         out.push(Action::OpenStream {
@@ -246,6 +254,7 @@ impl State {
     fn close_channel(&mut self, channel: Channel, out: &mut Vec<Action>) {
         let c = &mut self.channels[idx(channel)];
         c.retry_at = None;
+        c.stable_at = None;
         c.attempts = 0;
         c.device = None;
         c.state = c.rest_state();
@@ -271,6 +280,7 @@ impl State {
     fn schedule_retry(&mut self, channel: Channel, now: Instant, out: &mut Vec<Action>) {
         let c = &mut self.channels[idx(channel)];
         c.attempts += 1;
+        c.stable_at = None;
         c.state = ChannelState::Reconnecting {
             attempt: c.attempts,
         };
@@ -422,6 +432,13 @@ impl State {
                     }
                 }
             }
+            TimerId::Stable(ch) => {
+                let c = &mut self.channels[idx(ch)];
+                if c.state == ChannelState::Capturing && c.stable_at.is_some_and(|t| now >= t) {
+                    c.stable_at = None;
+                    c.attempts = 0;
+                }
+            }
             TimerId::Reconnect(ch) => {
                 let c = &self.channels[idx(ch)];
                 let due = c.retry_at.is_some_and(|t| now >= t);
@@ -449,7 +466,12 @@ pub fn step(state: &mut State, input: Input, now: Instant) -> Vec<Action> {
             if c.state == ChannelState::Starting {
                 c.state = ChannelState::Capturing;
                 c.device = Some(device);
-                c.attempts = 0;
+                let at = now + STABLE_AFTER;
+                c.stable_at = Some(at);
+                out.push(Action::ScheduleTimer {
+                    timer: TimerId::Stable(channel),
+                    at,
+                });
             }
         }
         Input::OpenFailed { channel, error } => {
@@ -796,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn backoff_sequence_is_exact_and_resets_after_open() {
+    fn backoff_sequence_is_exact_and_open_alone_does_not_reset() {
         let mut now = Instant::now();
         let mut s = listening(now);
         let err = Input::Event(EngineEvent::StreamError {
@@ -826,7 +848,7 @@ mod tests {
             assert_eq!(opens(&o), vec![(Channel::System, DeviceSelection::Default)]);
             a = step(&mut s, fail.clone(), now);
         }
-        // Successful open resets the counter.
+        // A successful open alone does not reset the counter.
         step(&mut s, fire.clone(), now + Duration::from_secs(5));
         now += Duration::from_secs(5);
         step(
@@ -837,6 +859,45 @@ mod tests {
             },
             now,
         );
+        let a = step(&mut s, err, now);
+        assert_eq!(
+            timer_at(&a, TimerId::Reconnect(Channel::System)).unwrap() - now,
+            Duration::from_millis(5000)
+        );
+    }
+
+    #[test]
+    fn backoff_escalates_when_streams_die_quickly_and_resets_when_stable() {
+        let mut now = Instant::now();
+        let mut s = listening(now);
+        let err = Input::Event(EngineEvent::StreamError {
+            channel: Channel::System,
+            error: AudioError::Backend("x".into()),
+        });
+        let fire = Input::Timer(TimerId::Reconnect(Channel::System));
+        let stable = Input::Timer(TimerId::Stable(Channel::System));
+        let opened = Input::Opened {
+            channel: Channel::System,
+            device: dev("d", DeviceKind::Render),
+        };
+        let mut delays = Vec::new();
+        for _ in 0..4 {
+            now += Duration::from_secs(1);
+            let a = step(&mut s, err.clone(), now);
+            let at = timer_at(&a, TimerId::Reconnect(Channel::System)).unwrap();
+            delays.push((at - now).as_millis() as u64);
+            now = at;
+            step(&mut s, fire.clone(), now);
+            let a = step(&mut s, opened.clone(), now);
+            let st = timer_at(&a, TimerId::Stable(Channel::System)).unwrap();
+            assert_eq!(st - now, STABLE_AFTER);
+            // Stable timer firing too early is ignored.
+            step(&mut s, stable.clone(), now + Duration::from_secs(1));
+        }
+        assert_eq!(delays, vec![200, 500, 1000, 2000]);
+        // Stays up for 5 s: counter resets.
+        now += STABLE_AFTER;
+        step(&mut s, stable, now);
         let a = step(&mut s, err, now);
         assert_eq!(
             timer_at(&a, TimerId::Reconnect(Channel::System)).unwrap() - now,

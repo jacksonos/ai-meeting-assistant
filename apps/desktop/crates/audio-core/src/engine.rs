@@ -85,6 +85,13 @@ type LevelsCb = Box<dyn Fn(AudioLevels) + Send>;
 
 enum Msg {
     Event(EngineEvent),
+    /// Error from a capture stream, tagged with the generation it was opened
+    /// under so errors of already replaced streams can be ignored.
+    StreamError {
+        channel: Channel,
+        generation: u64,
+        error: AudioError,
+    },
     TogglePaused,
     ListDevices(Sender<Result<Vec<DeviceInfo>, AudioError>>),
     OnStatus(StatusCb),
@@ -156,7 +163,7 @@ impl AudioEngine {
             last_status: status_of(&State::new(), false),
             next_levels: None,
             next_echo: None,
-            epoch: Instant::now(),
+            next_generation: 1,
         };
         let thread = std::thread::Builder::new()
             .name("audio-supervisor".into())
@@ -273,7 +280,7 @@ struct EngineSink {
     active: Arc<AtomicBool>,
     slot: Slot,
     events: Sender<Msg>,
-    epoch: Instant,
+    generation: u64,
 }
 
 impl CaptureSink for EngineSink {
@@ -290,18 +297,27 @@ impl CaptureSink for EngineSink {
         if !self.active.load(Ordering::SeqCst) {
             return;
         }
-        let ts = self.epoch.elapsed().as_nanos() as u64;
         if let Some(p) = lock(&self.slot).as_mut() {
-            p.push_silence(frames, ts);
+            p.push_silence(frames);
+        }
+    }
+
+    fn discontinuity(&mut self) {
+        if !self.active.load(Ordering::SeqCst) {
+            return;
+        }
+        if let Some(p) = lock(&self.slot).as_mut() {
+            p.mark_discontinuity();
         }
     }
 
     fn error(&mut self, error: AudioError) {
         if self.active.load(Ordering::SeqCst) {
-            let _ = self.events.send(Msg::Event(EngineEvent::StreamError {
+            let _ = self.events.send(Msg::StreamError {
                 channel: self.channel,
+                generation: self.generation,
                 error,
-            }));
+            });
         }
     }
 }
@@ -309,6 +325,7 @@ impl CaptureSink for EngineSink {
 struct ActiveStream {
     stream: Box<dyn CaptureStream>,
     active: Arc<AtomicBool>,
+    generation: u64,
 }
 
 struct Worker {
@@ -328,7 +345,7 @@ struct Worker {
     last_status: AudioStatus,
     next_levels: Option<Instant>,
     next_echo: Option<Instant>,
-    epoch: Instant,
+    next_generation: u64,
 }
 
 impl Worker {
@@ -367,6 +384,18 @@ impl Worker {
     fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Event(e) => self.dispatch(Input::Event(e)),
+            Msg::StreamError {
+                channel,
+                generation,
+                error,
+            } => {
+                let current = self.streams[idx(channel)]
+                    .as_ref()
+                    .is_some_and(|s| s.generation == generation);
+                if current {
+                    self.dispatch(Input::Event(EngineEvent::StreamError { channel, error }));
+                }
+            }
             Msg::TogglePaused => {
                 let paused = match self.state.listening() {
                     ListeningState::Listening => true,
@@ -456,13 +485,29 @@ impl Worker {
                 .get_or_insert(now + self.config.level_interval);
             self.next_echo.get_or_insert(now + ECHO_INTERVAL);
         } else {
-            self.next_levels = None;
+            if self.next_levels.take().is_some() {
+                self.reset_meters();
+            }
             self.next_echo = None;
             self.timers.clear();
             lock(&self.echo).reset();
             self.shared.echo.store(false, Ordering::Relaxed);
         }
         self.publish_status();
+    }
+
+    /// Zeroes the meters (drops counter kept) and emits one final snapshot so
+    /// the UI meters fall to zero when listening stops.
+    fn reset_meters(&mut self) {
+        self.sync_drops();
+        for i in 0..2 {
+            // Holding the slot lock orders the reset after any in-flight push.
+            let _g = lock(&self.slots[i]);
+            self.shared.meters[i].update(&[], false);
+        }
+        if let Some(cb) = &self.on_levels {
+            cb(self.shared.levels());
+        }
     }
 
     fn publish_status(&mut self) {
@@ -491,12 +536,14 @@ impl Worker {
         let i = idx(channel);
         self.close_stream(channel);
         let active = Arc::new(AtomicBool::new(false));
+        let generation = self.next_generation;
+        self.next_generation += 1;
         let sink = Box::new(EngineSink {
             channel,
             active: Arc::clone(&active),
             slot: Arc::clone(&self.slots[i]),
             events: self.events.clone(),
-            epoch: self.epoch,
+            generation,
         });
         let mut stream = self.backend.open(channel, selection, sink)?;
         let format = stream.format();
@@ -505,7 +552,9 @@ impl Worker {
             match slot.as_mut() {
                 // Same format: keep the pipeline (seq keeps counting) and reset it.
                 Some(p) if *p.input_format() == format => p.reset(),
-                _ => {
+                old => {
+                    // Carry the sequence over so `seq` never restarts at 0.
+                    let seq = old.map_or(0, |p| p.seq());
                     let mut p = ChannelPipeline::new(
                         channel,
                         format,
@@ -514,6 +563,7 @@ impl Worker {
                         Arc::clone(&self.shared.meters[i]),
                         self.senders[i].clone(),
                     )?;
+                    p.set_seq(seq);
                     let echo = Arc::clone(&self.echo);
                     p.set_tap(Box::new(move |f| {
                         let mut e = lock(&echo);
@@ -533,7 +583,11 @@ impl Worker {
             return Err(e);
         }
         let device = stream.device().clone();
-        self.streams[i] = Some(ActiveStream { stream, active });
+        self.streams[i] = Some(ActiveStream {
+            stream,
+            active,
+            generation,
+        });
         Ok(device)
     }
 }
@@ -751,6 +805,83 @@ mod tests {
         let after = n.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(250));
         assert_eq!(n.load(Ordering::SeqCst), after);
+    }
+
+    #[test]
+    fn stale_stream_error_is_ignored_after_reopen() {
+        let (e, h) = engine();
+        e.start_listening();
+        assert!(wait_until(|| h.opens(Channel::Microphone) == 1));
+        e.set_paused(true);
+        assert!(wait_until(|| e.status().listening == ListeningState::Paused));
+        e.set_paused(false);
+        assert!(wait_until(|| h.opens(Channel::Microphone) == 2));
+        assert!(wait_until(
+            || e.status().microphone.state == crate::supervisor::ChannelState::Capturing
+        ));
+        // Generation 1 is the first stream, long replaced.
+        let _ = e.tx.send(Msg::StreamError {
+            channel: Channel::Microphone,
+            generation: 1,
+            error: AudioError::Backend("stale".into()),
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(h.opens(Channel::Microphone), 2);
+        assert_eq!(h.open_streams(Channel::Microphone), 1);
+        assert_eq!(
+            e.status().microphone.state,
+            crate::supervisor::ChannelState::Capturing
+        );
+    }
+
+    #[test]
+    fn seq_continues_across_format_change() {
+        let (e, h) = engine();
+        let rx = e.subscribe(Channel::System).unwrap();
+        e.start_listening();
+        let mut last = next_frame(&rx).seq;
+        std::thread::sleep(Duration::from_millis(150));
+        e.set_paused(true);
+        assert!(wait_until(|| e.status().listening == ListeningState::Paused));
+        if let Some(f) = rx.drain().last() {
+            last = f.seq;
+        }
+        assert!(last > 0);
+        h.set_format(
+            Channel::System,
+            crate::convert::InputFormat {
+                sample_rate: 24_000,
+                channels: 1,
+                kind: crate::convert::SampleKind::I16,
+            },
+        );
+        e.set_paused(false);
+        let f = next_frame(&rx);
+        assert_eq!(f.seq, last + 1);
+        assert!(f.discontinuity);
+    }
+
+    #[test]
+    fn levels_snapshot_is_zeroed_on_pause() {
+        let (e, _h) = engine();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let s2 = Arc::clone(&seen);
+        e.on_levels(Box::new(move |l| lock(&s2).push(l)));
+        e.start_listening();
+        assert!(wait_until(|| lock(&seen)
+            .iter()
+            .any(|l| l.system.rms_db > -90.0)));
+        e.set_paused(true);
+        assert!(wait_until(|| e.status().listening == ListeningState::Paused));
+        let last = *lock(&seen).last().unwrap();
+        assert_eq!(last.system.rms_db, -100.0);
+        assert_eq!(last.system.peak, 0.0);
+        assert!(!last.system.speech && !last.microphone.speech);
+        assert_eq!(e.levels().system, last.system);
+        // No further callbacks while paused.
+        let n = lock(&seen).len();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(lock(&seen).len(), n);
     }
 
     #[test]

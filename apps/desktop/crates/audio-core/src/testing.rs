@@ -282,6 +282,11 @@ impl FakeHandle {
         }
     }
 
+    /// Format used by streams opened from now on (running streams keep theirs).
+    pub fn set_format(&self, channel: Channel, format: InputFormat) {
+        lock(&self.shared.formats)[idx(channel)] = format;
+    }
+
     /// Makes the next `n` `open` calls fail with `DeviceUnavailable`.
     pub fn fail_next_opens(&self, n: u32) {
         self.shared.fail_opens.store(n, Ordering::SeqCst);

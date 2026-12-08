@@ -14,6 +14,16 @@
 //! where `samples_after_frame_start = spf + (n - c)` and `n` is the number of
 //! resampled samples produced by this buffer. The result is clamped so
 //! timestamps never decrease across frames.
+//!
+//! # Running clock
+//!
+//! The pipeline keeps `next_ns`, the expected capture time of the next input
+//! sample: the last data buffer's `captured_at_ns` plus its input duration,
+//! advanced further by every silence chunk. `push` re-anchors the clock with the
+//! real timestamp; `push_silence` has no timestamp of its own and starts at the
+//! clock. Before any data has arrived the clock starts at 0 (silence-only
+//! streams are 0-relative); the first data buffer re-anchors it and the
+//! monotonic clamp keeps frame timestamps non-decreasing.
 
 use std::sync::Arc;
 
@@ -40,6 +50,7 @@ pub struct ChannelPipeline {
     seq: u64,
     discontinuity: bool,
     last_ts: u64,
+    next_ns: u64,
     interleaved: Vec<f32>,
     mono: Vec<f32>,
     resampled: Vec<f32>,
@@ -73,6 +84,7 @@ impl ChannelPipeline {
             seq: 0,
             discontinuity: true,
             last_ts: 0,
+            next_ns: 0,
             interleaved: Vec::new(),
             mono: Vec::new(),
             resampled: Vec::new(),
@@ -81,6 +93,21 @@ impl ChannelPipeline {
 
     pub fn input_format(&self) -> &InputFormat {
         &self.input
+    }
+
+    /// Sequence number of the next emitted frame.
+    pub fn seq(&self) -> u64 {
+        self.seq
+    }
+
+    /// Continues the sequence at `seq` (used when a pipeline is rebuilt).
+    pub fn set_seq(&mut self, seq: u64) {
+        self.seq = seq;
+    }
+
+    /// Flags the next emitted frame as a discontinuity without resetting state.
+    pub fn mark_discontinuity(&mut self) {
+        self.discontinuity = true;
     }
 
     pub fn set_tap(&mut self, tap: FrameTap) {
@@ -103,11 +130,12 @@ impl ChannelPipeline {
         self.process_mono(captured_at_ns);
     }
 
-    /// Equivalent to pushing `input_frames` zero-valued input frames.
-    pub fn push_silence(&mut self, input_frames: u32, captured_at_ns: u64) {
+    /// Equivalent to pushing `input_frames` zero-valued input frames, timed
+    /// by the running clock (see the module docs).
+    pub fn push_silence(&mut self, input_frames: u32) {
         self.mono.clear();
         self.mono.resize(input_frames as usize, 0.0);
-        self.process_mono(captured_at_ns);
+        self.process_mono(self.next_ns);
     }
 
     fn process_mono(&mut self, start_ns: u64) {
@@ -117,6 +145,7 @@ impl ChannelPipeline {
         let pending_before = self.framer.pending();
         let in_dur_ns = self.mono.len() as u64 * 1_000_000_000 / in_rate;
         let end_ns = start_ns.saturating_add(in_dur_ns);
+        self.next_ns = end_ns;
         let delay_ns = self.resampler.delay() as u64 * 1_000_000_000 / out_rate;
 
         self.resampled.clear();
@@ -298,7 +327,7 @@ mod tests {
     fn silence_is_zero_frames_and_counts_in_timing() {
         let (mut p, rx, _m) = make(f32_stereo(), 64);
         p.push(&stereo_sine(0, 4800, 0.5), 0);
-        p.push_silence(48_000, ns(4800, 48_000));
+        p.push_silence(48_000);
         p.push(&stereo_sine(52_800, 4800, 0.5), ns(52_800, 48_000));
         let frames: Vec<_> = rx.drain().collect();
         // ~1.2 s of audio at 20 ms frames, minus resampler delay.
@@ -310,6 +339,53 @@ mod tests {
         );
         let last = frames.last().unwrap();
         assert!(last.captured_at_ns >= 1_000_000_000);
+    }
+
+    #[test]
+    fn silence_keeps_timestamps_monotonic_and_evenly_spaced() {
+        let (mut p, rx, _m) = make(f32_stereo(), 4096);
+        let t0 = 5_000_000_000u64; // QPC-like large base
+        // 100 ms data, 300 ms silence (in 10 ms chunks), 100 ms data.
+        for i in 0..10 {
+            p.push(&stereo_sine(i * 480, 480, 0.5), t0 + ns(i * 480, 48_000));
+        }
+        for _ in 0..30 {
+            p.push_silence(480);
+        }
+        for i in 40..50 {
+            p.push(&stereo_sine(i * 480, 480, 0.5), t0 + ns(i * 480, 48_000));
+        }
+        let frames: Vec<_> = rx.drain().collect();
+        assert!(frames.len() >= 20, "{}", frames.len());
+        for w in frames.windows(2) {
+            let d = w[1].captured_at_ns as i64 - w[0].captured_at_ns as i64;
+            assert!((d - 20_000_000).abs() <= 1_000_000, "step {d}");
+        }
+        assert!(frames[0].captured_at_ns >= t0 - 20_000_000);
+    }
+
+    #[test]
+    fn silence_first_is_zero_relative_then_data_reanchors() {
+        let (mut p, rx, _m) = make(f32_stereo(), 64);
+        p.push_silence(48_000);
+        let f: Vec<_> = rx.drain().collect();
+        assert!(f.last().unwrap().captured_at_ns <= 1_000_000_000);
+        p.push(&stereo_sine(0, 4800, 0.5), 9_000_000_000);
+        p.push(&stereo_sine(4800, 4800, 0.5), 9_100_000_000);
+        let f: Vec<_> = rx.drain().collect();
+        assert!(f.last().unwrap().captured_at_ns >= 9_000_000_000);
+    }
+
+    #[test]
+    fn mark_discontinuity_flags_next_frame_only() {
+        let (mut p, rx, _m) = make(i16_mono(), 64);
+        let bytes = vec![0u8; 480 * 2];
+        p.push(&bytes, 0);
+        p.mark_discontinuity();
+        p.push(&bytes, 20_000_000);
+        p.push(&bytes, 40_000_000);
+        let d: Vec<bool> = rx.drain().map(|f| f.discontinuity).collect();
+        assert_eq!(d, [true, true, false]);
     }
 
     #[test]
