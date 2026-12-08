@@ -39,6 +39,10 @@ pub trait CaptureSink: Send {
     fn silence(&mut self, frames: u32);
     /// The stream failed and will deliver no more data.
     fn error(&mut self, error: AudioError);
+    /// The device reported a gap or glitch in the captured data
+    /// (e.g. `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY`). The next frame
+    /// should be marked as a discontinuity.
+    fn discontinuity(&mut self) {}
 }
 
 /// An opened capture stream.
