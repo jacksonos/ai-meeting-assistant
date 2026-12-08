@@ -10,7 +10,10 @@ describe("POST /v1/transcription/token", () => {
     apps.length = 0;
   });
 
-  async function issueAuthToken(app: ReturnType<typeof buildApp>, apiKey?: string): Promise<string> {
+  async function issueAuthToken(
+    app: ReturnType<typeof buildApp>,
+    apiKey?: string,
+  ): Promise<string> {
     const res = await app.inject({
       method: "POST",
       url: "/v1/auth/token",
@@ -37,10 +40,10 @@ describe("POST /v1/transcription/token", () => {
 
   it("issues ephemeral tokens via OpenAI provider and omits language on auto", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => {
-      return new Response(
-        JSON.stringify({ value: "ek_openai_live", expires_at: 1_700_000_600 }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
+      return new Response(JSON.stringify({ value: "ek_openai_live", expires_at: 1_700_000_600 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     });
 
     const provider = new OpenAiTranscriptionProvider({
@@ -102,10 +105,10 @@ describe("POST /v1/transcription/token", () => {
 
   it("passes explicit language when es or en is selected", async () => {
     const fetchMock = vi.fn<typeof fetch>(async () => {
-      return new Response(
-        JSON.stringify({ value: "ek_es", expires_at: 1_700_000_600 }),
-        { status: 200, headers: { "Content-Type": "application/json" } },
-      );
+      return new Response(JSON.stringify({ value: "ek_es", expires_at: 1_700_000_600 }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
     });
     const provider = new OpenAiTranscriptionProvider({
       apiKey: "sk-test",

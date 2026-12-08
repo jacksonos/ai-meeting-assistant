@@ -779,14 +779,24 @@ mod tests {
 
         assert!(wait_until(|| segments.lock().unwrap().len() == 3));
         let got = segments.lock().unwrap().clone();
-        assert_eq!(&*got[0].id, "system:i1");
-        assert_eq!(got[0].status, TranscriptStatus::Partial);
-        assert_eq!(&*got[1].id, "system:i1");
-        assert_eq!(got[1].status, TranscriptStatus::Final);
-        assert_eq!(got[1].text, "Hello world");
-        assert_eq!(&*got[2].id, "microphone:i1");
-        assert_eq!(got[2].source, TranscriptSource::Microphone);
-        assert_eq!(got[2].language.as_deref(), Some("es"));
+        let sys_segs: Vec<_> = got
+            .iter()
+            .filter(|s| s.source == TranscriptSource::System)
+            .collect();
+        let mic_segs: Vec<_> = got
+            .iter()
+            .filter(|s| s.source == TranscriptSource::Microphone)
+            .collect();
+        assert_eq!(sys_segs.len(), 2);
+        assert_eq!(&*sys_segs[0].id, "system:i1");
+        assert_eq!(sys_segs[0].status, TranscriptStatus::Partial);
+        assert_eq!(&*sys_segs[1].id, "system:i1");
+        assert_eq!(sys_segs[1].status, TranscriptStatus::Final);
+        assert_eq!(sys_segs[1].text, "Hello world");
+
+        assert_eq!(mic_segs.len(), 1);
+        assert_eq!(&*mic_segs[0].id, "microphone:i1");
+        assert_eq!(mic_segs[0].language.as_deref(), Some("es"));
     }
 
     #[test]

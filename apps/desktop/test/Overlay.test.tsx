@@ -54,9 +54,7 @@ const DEVICES: DeviceInfo[] = [
   { id: "c1", name: "Micro USB", kind: "capture", isDefault: true },
 ];
 
-function transcriptionStatus(
-  overrides: Partial<TranscriptionStatus> = {},
-): TranscriptionStatus {
+function transcriptionStatus(overrides: Partial<TranscriptionStatus> = {}): TranscriptionStatus {
   return {
     sessionId: null,
     language: "auto",

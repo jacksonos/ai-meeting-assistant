@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
-import type {
-  TranscriptSegment,
-  TranscriptionConfigUpdate,
-  TranscriptionStatus,
-} from "./types";
+import type { TranscriptSegment, TranscriptionConfigUpdate, TranscriptionStatus } from "./types";
 
 export interface TranscriptionState {
   segments: TranscriptSegment[];

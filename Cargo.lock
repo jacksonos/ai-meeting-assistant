@@ -458,6 +458,8 @@ name = "copilot-desktop"
 version = "0.1.0"
 dependencies = [
  "copilot-audio-core",
+ "copilot-contracts",
+ "copilot-transcription-core",
  "raw-window-handle",
  "serde",
  "serde_json",

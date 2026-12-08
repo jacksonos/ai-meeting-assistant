@@ -35,9 +35,7 @@ function StatusPill({ label, state }: { label: string; state: ChannelTranscripti
 
 export function TranscriptionPanel({ transcription }: { transcription: TranscriptionState }) {
   const { segments, status, error, setConfig, clear } = transcription;
-  const [language, setLanguage] = useState<TranscriptionLanguageMode>(
-    status?.language ?? "auto",
-  );
+  const [language, setLanguage] = useState<TranscriptionLanguageMode>(status?.language ?? "auto");
   const [prompt, setPrompt] = useState(status?.vocabularyPrompt ?? "");
 
   const applyConfig = () => {
@@ -127,15 +125,9 @@ export function TranscriptionPanel({ transcription }: { transcription: Transcrip
                   >
                     {seg.source === "system" ? "Sistema" : "Micrófono"}
                   </span>
-                  {seg.language && (
-                    <span className="text-white/40 uppercase">{seg.language}</span>
-                  )}
+                  {seg.language && <span className="text-white/40 uppercase">{seg.language}</span>}
                 </div>
-                <p
-                  className={
-                    seg.status === "partial" ? "italic text-white/65" : "text-white"
-                  }
-                >
+                <p className={seg.status === "partial" ? "italic text-white/65" : "text-white"}>
                   {seg.text}
                 </p>
               </div>
