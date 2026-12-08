@@ -5,11 +5,13 @@ import type {
   AudioChannel,
   AudioLevels,
   AudioStatus,
+  CopilotEvent,
   DeviceInfo,
   DeviceSelection,
   HotkeyAction,
   OverlayMode,
   OverlayStatus,
+  SuggestionPreferences,
   TranscriptSegment,
   TranscriptionConfigUpdate,
   TranscriptionStatus,
@@ -39,6 +41,10 @@ export interface OverlayBridge {
   setTranscriptionConfig(config: TranscriptionConfigUpdate): Promise<TranscriptionStatus>;
   onTranscriptionSegment(handler: (segment: TranscriptSegment) => void): Promise<Unlisten>;
   onTranscriptionStatus(handler: (status: TranscriptionStatus) => void): Promise<Unlisten>;
+  requestSuggestion(sessionId?: string, question?: string): Promise<void>;
+  cancelSuggestion(sessionId?: string): Promise<void>;
+  setSuggestionPreferences(prefs: SuggestionPreferences): Promise<SuggestionPreferences>;
+  onSuggestionEvent(handler: (event: CopilotEvent) => void): Promise<Unlisten>;
 }
 
 export const tauriBridge: OverlayBridge = {
@@ -71,4 +77,20 @@ export const tauriBridge: OverlayBridge = {
     listen<TranscriptSegment>("transcription://segment", (e) => handler(e.payload)),
   onTranscriptionStatus: (handler) =>
     listen<TranscriptionStatus>("transcription://status", (e) => handler(e.payload)),
+  requestSuggestion: (sessionId, question) =>
+    invoke<void>("request_suggestion", {
+      sessionId: sessionId ?? null,
+      question: question ?? null,
+    }),
+  cancelSuggestion: (sessionId) =>
+    invoke<void>("cancel_suggestion", { sessionId: sessionId ?? null }),
+  setSuggestionPreferences: (prefs) =>
+    invoke<SuggestionPreferences>("set_suggestion_preferences", {
+      style: prefs.style,
+      depth: prefs.depth,
+      language: prefs.language,
+      modelProfile: prefs.modelProfile,
+    }),
+  onSuggestionEvent: (handler) =>
+    listen<CopilotEvent>("suggestion://event", (e) => handler(e.payload)),
 };
