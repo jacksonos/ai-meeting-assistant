@@ -11,6 +11,7 @@ mod windows;
 
 use tauri::Manager;
 
+use audio::AudioController;
 use overlay::OverlayController;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -18,10 +19,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(OverlayController::default())
+        .manage(AudioController::default())
         .setup(|app| {
             let handle = app.handle();
             let controller = app.state::<OverlayController>();
             controller.init(handle)?;
+            app.state::<AudioController>().init(handle);
             let failures = hotkeys::register_defaults(handle);
             for failure in &failures {
                 eprintln!(
@@ -37,7 +40,20 @@ pub fn run() {
             commands::get_overlay_status,
             commands::set_overlay_mode,
             commands::set_capture_exclusion,
+            commands::get_audio_status,
+            commands::list_audio_devices,
+            commands::start_listening,
+            commands::stop_listening,
+            commands::set_audio_paused,
+            commands::set_channel_enabled,
+            commands::set_audio_device,
+            commands::set_communications_mode,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                app.state::<AudioController>().shutdown();
+            }
+        });
 }

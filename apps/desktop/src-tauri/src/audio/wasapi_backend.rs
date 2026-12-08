@@ -501,7 +501,7 @@ mod notifications {
         Added(String),
         Removed(String),
         State(String, DeviceState),
-        DefaultChanged(Direction, Role),
+        DefaultChanged(Direction),
         Stop,
     }
 
@@ -598,7 +598,7 @@ mod notifications {
                 let t = cb_tx;
                 cbs.set_default_device_callback(move |dir, role, _id| {
                     if is_forwarded_role(&role) {
-                        let _ = t.send(Msg::DefaultChanged(dir, role));
+                        let _ = t.send(Msg::DefaultChanged(dir));
                     }
                 });
                 let reg = enumerator
@@ -625,7 +625,7 @@ mod notifications {
                     active: is_active(&state),
                     id,
                 },
-                Msg::DefaultChanged(dir, _) => DeviceEvent::DefaultChanged { kind: kind_of(dir) },
+                Msg::DefaultChanged(dir) => DeviceEvent::DefaultChanged { kind: kind_of(dir) },
                 Msg::Added(id) => {
                     // Name/kind lookup happens here, off the OS callback thread. A
                     // device that already vanished is skipped (a Removed follows).

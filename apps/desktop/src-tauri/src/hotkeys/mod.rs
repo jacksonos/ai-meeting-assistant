@@ -8,6 +8,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::audio::AudioController;
 use crate::overlay::{MAIN_WINDOW, OverlayController};
 
 pub const HOTKEY_EVENT: &str = "overlay://hotkey";
@@ -84,8 +85,12 @@ fn dispatch<R: Runtime>(app: &AppHandle<R>, action: HotkeyAction) {
     let controller = app.state::<OverlayController>();
     let result = match action {
         HotkeyAction::ToggleVisibility => controller.toggle_visibility(app),
-        // Audio and suggestions arrive in M2/M4: for now the UI reacts to the event.
-        HotkeyAction::TogglePause => Ok(()),
+        // No-op while Idle: capture only starts from an explicit "Escuchar" (ADR-016).
+        HotkeyAction::TogglePause => {
+            app.state::<AudioController>().toggle_paused();
+            Ok(())
+        }
+        // Suggestions arrive in M4: for now the UI reacts to the event.
         HotkeyAction::RequestSuggestion => controller.ensure_visible(app),
     };
     if let Err(e) = result {
