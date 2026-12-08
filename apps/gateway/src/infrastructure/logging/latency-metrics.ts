@@ -1,6 +1,7 @@
 import type { LatencyMetrics, PhaseLatencySummary } from "@copilot/contracts";
 
-export type LatencyPhase = "transcriptionToken" | "wsIngest" | "llmTtft" | "llmTotal";
+export type LatencyPhase =
+  "transcriptionToken" | "wsIngest" | "questionDetection" | "llmTtft" | "llmTotal";
 
 const DEFAULT_WINDOW_SIZE = 500;
 
@@ -48,6 +49,8 @@ export class LatencyTracker {
     if (tToken) out.transcriptionToken = tToken;
     const ws = this.phaseSummary("wsIngest");
     if (ws) out.wsIngest = ws;
+    const qd = this.phaseSummary("questionDetection");
+    if (qd) out.questionDetection = qd;
     const ttft = this.phaseSummary("llmTtft");
     if (ttft) out.llmTtft = ttft;
     const total = this.phaseSummary("llmTotal");

@@ -2,9 +2,11 @@ import { useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
 import { HOTKEYS, type CaptureStatus } from "./types";
 import { AudioBar, AudioPanel } from "./AudioViews";
+import { CompactSuggestionBar, SuggestionPanel } from "./SuggestionViews";
 import { TranscriptionPanel } from "./TranscriptionViews";
 import { useAudio } from "./useAudio";
 import { useOverlay } from "./useOverlay";
+import { useSuggestions } from "./useSuggestions";
 import { useTranscription } from "./useTranscription";
 
 function CaptureBadge({ capture }: { capture: CaptureStatus }) {
@@ -41,6 +43,7 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
   const overlay = useOverlay(bridge);
   const audio = useAudio(bridge);
   const transcription = useTranscription(bridge);
+  const suggestions = useSuggestions(bridge, transcription.status?.sessionId ?? null);
   const [commsMode, setCommsMode] = useState(false);
   const { status, setMode } = overlay;
   const expanded = status?.mode === "expanded";
@@ -82,11 +85,10 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
 
       <AudioBar audio={audio} />
 
-      <p data-tauri-drag-region className="truncate px-3 pt-2 pb-2.5 text-sm text-white">
-        {overlay.suggestionRequests > 0
-          ? "Respuesta solicitada: las sugerencias llegan en M4"
-          : "Sin sugerencias todavía"}
-      </p>
+      <CompactSuggestionBar
+        suggestions={suggestions}
+        hotkeyRequested={overlay.suggestionRequests > 0}
+      />
 
       {failures.length > 0 && (
         <p role="alert" className="mx-3 mb-2 rounded bg-red-500/25 px-2 py-1 text-xs text-red-100">
@@ -102,7 +104,9 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
           <Panel title="Transcripción">
             <TranscriptionPanel transcription={transcription} />
           </Panel>
-          <Panel title="Sugerencias">Disponible en M4.</Panel>
+          <Panel title="Sugerencias">
+            <SuggestionPanel suggestions={suggestions} />
+          </Panel>
           <Panel title="Privacidad">
             <label className="flex items-center gap-2">
               <input

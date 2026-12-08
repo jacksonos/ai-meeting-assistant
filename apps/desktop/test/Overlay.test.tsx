@@ -6,10 +6,12 @@ import type {
   AudioLevels,
   AudioStatus,
   ChannelStatus,
+  CopilotEvent,
   DeviceInfo,
   HotkeyAction,
   OverlayMode,
   OverlayStatus,
+  SuggestionPreferences,
   TranscriptSegment,
   TranscriptionConfigUpdate,
   TranscriptionStatus,
@@ -72,9 +74,10 @@ function fakeBridge(initial: OverlayStatus) {
   let emitAudio: (s: AudioStatus) => void = () => {};
   let emitLevels: (l: AudioLevels) => void = () => {};
   let emitStatus: (s: OverlayStatus) => void = () => {};
-  let emitHotkey: (a: HotkeyAction) => void = () => {};
+  const hotkeyHandlers: ((a: HotkeyAction) => void)[] = [];
   let emitSegment: (seg: TranscriptSegment) => void = () => {};
   let emitTranscriptionStatus: (s: TranscriptionStatus) => void = () => {};
+  let emitSuggestionEvent: (ev: CopilotEvent) => void = () => {};
   const bridge = {
     appInfo: vi.fn(async () => ({ name: "AI Meeting Copilot", version: "0.1.0" })),
     getStatus: vi.fn(async () => current),
@@ -88,7 +91,7 @@ function fakeBridge(initial: OverlayStatus) {
       return () => {};
     }),
     onHotkey: vi.fn(async (h: (a: HotkeyAction) => void) => {
-      emitHotkey = h;
+      hotkeyHandlers.push(h);
       return () => {};
     }),
     getAudioStatus: vi.fn(async () => audio),
@@ -124,16 +127,24 @@ function fakeBridge(initial: OverlayStatus) {
       emitTranscriptionStatus = h;
       return () => {};
     }),
+    requestSuggestion: vi.fn(async () => {}),
+    cancelSuggestion: vi.fn(async () => {}),
+    setSuggestionPreferences: vi.fn(async (prefs: SuggestionPreferences) => prefs),
+    onSuggestionEvent: vi.fn(async (h: (ev: CopilotEvent) => void) => {
+      emitSuggestionEvent = h;
+      return () => {};
+    }),
   } satisfies OverlayBridge;
   return {
     bridge,
     pushAudio: (s: AudioStatus) => act(() => emitAudio((audio = s))),
     pushLevels: (l: AudioLevels) => act(() => emitLevels(l)),
     pushStatus: (s: OverlayStatus) => act(() => emitStatus(s)),
-    pressHotkey: (a: HotkeyAction) => act(() => emitHotkey(a)),
+    pressHotkey: (a: HotkeyAction) => act(() => hotkeyHandlers.forEach((h) => h(a))),
     pushSegment: (seg: TranscriptSegment) => act(() => emitSegment(seg)),
     pushTranscriptionStatus: (s: TranscriptionStatus) =>
       act(() => emitTranscriptionStatus((transcription = s))),
+    pushSuggestionEvent: (ev: CopilotEvent) => act(() => emitSuggestionEvent(ev)),
   };
 }
 
@@ -213,10 +224,11 @@ describe("Overlay", () => {
   });
 
   it("handles request-suggestion hotkey but never pause state", async () => {
-    const { pressHotkey } = await renderOverlay();
+    const { bridge, pressHotkey } = await renderOverlay();
     pressHotkey("togglePause");
     expect(screen.queryByText("En pausa")).toBeNull();
     pressHotkey("requestSuggestion");
+    expect(bridge.requestSuggestion).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Respuesta solicitada/)).toBeTruthy();
   });
 });
@@ -424,5 +436,112 @@ describe("Overlay transcription", () => {
     );
     expect(screen.getByText("Sistema: Reconectando (intento 2)")).toBeTruthy();
     expect(screen.getByText("Micrófono: Error: sin token")).toBeTruthy();
+  });
+});
+
+describe("Overlay suggestions", () => {
+  it("streams 3 alternatives and allows switching between them", async () => {
+    const { pushSuggestionEvent } = await renderOverlay(status({ mode: "expanded" }));
+
+    pushSuggestionEvent({
+      type: "question.detected",
+      payload: {
+        id: "q1",
+        sessionId: "s1",
+        text: "¿Cómo escalamos?",
+        source: "system",
+        timestamp: 100,
+      },
+    });
+    expect(screen.getByText("¿Cómo escalamos?")).toBeTruthy();
+
+    pushSuggestionEvent({
+      type: "suggestion.started",
+      payload: {
+        id: "sug1",
+        sessionId: "s1",
+        questionId: "q1",
+        style: "technical",
+        depth: "medium",
+        modelId: "openai:gpt-4o",
+        status: "streaming",
+        alternatives: [],
+        timestamp: 101,
+      },
+    });
+
+    pushSuggestionEvent({
+      type: "suggestion.completed",
+      payload: {
+        id: "sug1",
+        sessionId: "s1",
+        questionId: "q1",
+        style: "technical",
+        depth: "medium",
+        modelId: "openai:gpt-4o",
+        status: "completed",
+        alternatives: [
+          { rank: 1, label: "Opción 1", text: "Primera respuesta" },
+          { rank: 2, label: "Opción 2", text: "Segunda respuesta" },
+          { rank: 3, label: "Opción 3", text: "Tercera respuesta" },
+        ],
+        timestamp: 150,
+      },
+    });
+
+    expect(screen.getAllByText("Primera respuesta").length).toBeGreaterThanOrEqual(2);
+    fireEvent.click(screen.getByRole("button", { name: "2" }));
+    expect(screen.getAllByText("Segunda respuesta").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("cancels an active streaming suggestion", async () => {
+    const { bridge, pushSuggestionEvent } = await renderOverlay();
+    pushSuggestionEvent({
+      type: "suggestion.started",
+      payload: {
+        id: "sug-c",
+        sessionId: "s1",
+        questionId: "q1",
+        style: "brief",
+        depth: "short",
+        modelId: "fake",
+        status: "streaming",
+        alternatives: [],
+        timestamp: 1,
+      },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(bridge.cancelSuggestion).toHaveBeenCalledTimes(1);
+
+    pushSuggestionEvent({
+      type: "suggestion.cancelled",
+      payload: { id: "sug-c", sessionId: "s1", questionId: "q1" },
+    });
+    expect(screen.getByText("Sugerencia cancelada")).toBeTruthy();
+  });
+
+  it("updates style, depth and model profile preferences", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    fireEvent.change(screen.getByLabelText("Personalidad de respuesta"), {
+      target: { value: "executive" },
+    });
+    expect(bridge.setSuggestionPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({ style: "executive" }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Profundidad de respuesta"), {
+      target: { value: "deep" },
+    });
+    expect(bridge.setSuggestionPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({ style: "executive", depth: "deep" }),
+    );
+
+    fireEvent.change(screen.getByLabelText("Perfil de modelo"), {
+      target: { value: "balanced" },
+    });
+    expect(bridge.setSuggestionPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({ style: "executive", depth: "deep", modelProfile: "balanced" }),
+    );
   });
 });

@@ -6,6 +6,7 @@ mod audio;
 mod commands;
 mod hotkeys;
 mod overlay;
+mod suggestions;
 mod transcription;
 mod windows;
 
@@ -13,6 +14,7 @@ use tauri::Manager;
 
 use audio::AudioController;
 use overlay::OverlayController;
+use suggestions::SuggestionController;
 use transcription::TranscriptionController;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,12 +24,15 @@ pub fn run() {
         .manage(OverlayController::default())
         .manage(AudioController::default())
         .manage(TranscriptionController::default())
+        .manage(SuggestionController::default())
         .setup(|app| {
             let handle = app.handle();
             let controller = app.state::<OverlayController>();
             controller.init(handle)?;
             app.state::<TranscriptionController>()
                 .init(handle, &app.state::<AudioController>());
+            app.state::<SuggestionController>()
+                .init(handle, &app.state::<TranscriptionController>());
             app.state::<AudioController>().init(handle);
             let failures = hotkeys::register_defaults(handle);
             for failure in &failures {
@@ -54,6 +59,9 @@ pub fn run() {
             commands::set_communications_mode,
             commands::get_transcription_status,
             commands::set_transcription_config,
+            commands::request_suggestion,
+            commands::cancel_suggestion,
+            commands::set_suggestion_preferences,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -1,10 +1,28 @@
 import type {
+  CopilotEvent,
+  ModelProfile,
+  Question,
+  Suggestion,
+  SuggestionAlternative,
+  SuggestionDepth,
+  SuggestionStyle,
   TranscriptSegment,
   TranscriptSource,
   TranscriptionLanguageMode,
 } from "@copilot/contracts";
 
-export type { TranscriptSegment, TranscriptSource, TranscriptionLanguageMode };
+export type {
+  CopilotEvent,
+  ModelProfile,
+  Question,
+  Suggestion,
+  SuggestionAlternative,
+  SuggestionDepth,
+  SuggestionStyle,
+  TranscriptSegment,
+  TranscriptSource,
+  TranscriptionLanguageMode,
+};
 
 // Mirrors the Rust types in src-tauri/src/{overlay.rs,windows,hotkeys}.
 // Desktop-internal IPC, so it is not part of @copilot/contracts.
@@ -114,4 +132,11 @@ export interface TranscriptionStatus {
 export interface TranscriptionConfigUpdate {
   language: TranscriptionLanguageMode;
   vocabularyPrompt: string;
+}
+
+export interface SuggestionPreferences {
+  style: SuggestionStyle;
+  depth: SuggestionDepth;
+  language: TranscriptionLanguageMode;
+  modelProfile: ModelProfile;
 }

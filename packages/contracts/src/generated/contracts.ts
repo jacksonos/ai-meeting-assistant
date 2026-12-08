@@ -40,7 +40,22 @@ export type LlmProviderId = "openai" | "anthropic" | "fake";
  */
 export type SessionStatus = "active" | "finished";
 /**
- * Realtime WebSocket event. M0 covers transcript and error events; question/suggestion events are added in M4 (docs/02-api/realtime-events.md).
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionStyle".
+ */
+export type SuggestionStyle = "technical" | "executive" | "brief" | "explanatory";
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionDepth".
+ */
+export type SuggestionDepth = "short" | "medium" | "deep";
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionStatus".
+ */
+export type SuggestionStatus = "streaming" | "completed" | "cancelled";
+/**
+ * Realtime WebSocket event (docs/02-api/realtime-events.md).
  *
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "CopilotEvent".
@@ -53,6 +68,26 @@ export type CopilotEvent =
   | {
       type: "transcript.final";
       payload: TranscriptSegment;
+    }
+  | {
+      type: "question.detected";
+      payload: Question;
+    }
+  | {
+      type: "suggestion.started";
+      payload: Suggestion;
+    }
+  | {
+      type: "suggestion.delta";
+      payload: SuggestionDelta;
+    }
+  | {
+      type: "suggestion.completed";
+      payload: Suggestion;
+    }
+  | {
+      type: "suggestion.cancelled";
+      payload: SuggestionCancelled;
     }
   | {
       type: "error";
@@ -161,6 +196,7 @@ export interface PhaseLatencySummary {
 export interface LatencyMetrics {
   transcriptionToken?: PhaseLatencySummary;
   wsIngest?: PhaseLatencySummary;
+  questionDetection?: PhaseLatencySummary;
   llmTtft?: PhaseLatencySummary;
   llmTotal?: PhaseLatencySummary;
 }
@@ -176,4 +212,61 @@ export interface UsageSummary {
   outputTokens: number;
   estimatedCostUsd: number;
   latency: LatencyMetrics;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Question".
+ */
+export interface Question {
+  id: string;
+  sessionId: string;
+  text: string;
+  source: TranscriptSource;
+  timestamp: number;
+  language?: string;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionAlternative".
+ */
+export interface SuggestionAlternative {
+  rank: number;
+  label: string;
+  text: string;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "Suggestion".
+ */
+export interface Suggestion {
+  id: string;
+  sessionId: string;
+  questionId: string;
+  style: SuggestionStyle;
+  depth: SuggestionDepth;
+  modelId: string;
+  status: SuggestionStatus;
+  alternatives: SuggestionAlternative[];
+  timestamp: number;
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionDelta".
+ */
+export interface SuggestionDelta {
+  id: string;
+  sessionId: string;
+  questionId: string;
+  delta: string;
+  text: string;
+  alternatives: SuggestionAlternative[];
+}
+/**
+ * This interface was referenced by `Contracts`'s JSON-Schema
+ * via the `definition` "SuggestionCancelled".
+ */
+export interface SuggestionCancelled {
+  id: string;
+  sessionId: string;
+  questionId: string;
 }

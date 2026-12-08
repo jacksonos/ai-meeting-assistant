@@ -4,15 +4,20 @@ import { LatencyTracker } from "./infrastructure/logging/latency-metrics.ts";
 import { EnvCredentialStore, type CredentialStore } from "./infrastructure/security/credentials.ts";
 import { SlidingWindowRateLimiter } from "./infrastructure/security/rate-limiter.ts";
 import {
+  RealtimeHub,
   registerRealtimeGateway,
   type TranscriptListener,
 } from "./infrastructure/websocket/realtime-gateway.ts";
 import { AuthService } from "./modules/authentication/auth-service.ts";
 import { registerAuthRoutes } from "./modules/authentication/routes.ts";
+import { registerKnowledgeRoutes, UserKnowledgeStore } from "./modules/context/knowledge-store.ts";
 import { LlmRouter } from "./modules/llm-router/router.ts";
 import { registerModelRoutes } from "./modules/llm-router/routes.ts";
 import { registerSessionRoutes } from "./modules/sessions/routes.ts";
 import { SessionStore } from "./modules/sessions/store.ts";
+import { QuestionDetector } from "./modules/suggestions/question-detector.ts";
+import { registerSuggestionRoutes } from "./modules/suggestions/routes.ts";
+import { SuggestionService } from "./modules/suggestions/service.ts";
 import { registerTranscriptionRoutes } from "./modules/transcription/routes.ts";
 import { TranscriptionTokenService } from "./modules/transcription/service.ts";
 import { registerUsageRoutes } from "./modules/usage/routes.ts";
@@ -120,6 +125,8 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const latency = new LatencyTracker();
   const usageService = new UsageService(latency);
   const sessions = new SessionStore(now);
+  const knowledge = new UserKnowledgeStore(now);
+  const hub = new RealtimeHub();
 
   const authService = new AuthService({
     secret: config.authSecret,
@@ -145,17 +152,33 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
     latency,
   );
 
+  const detector = new QuestionDetector({ latency, ...(now ? { now } : {}) });
+  const suggestionService = new SuggestionService({
+    sessions,
+    knowledge,
+    router,
+    detector,
+    hub,
+    ...(now ? { now } : {}),
+  });
+
   app.get("/health", async (): Promise<HealthResponse> => ({ status: "ok", version: VERSION }));
   registerAuthRoutes(app, authService);
   registerSessionRoutes(app, authService, sessions);
   registerModelRoutes(app, authService, router);
   registerTranscriptionRoutes(app, authService, transcriptionService);
   registerUsageRoutes(app, authService, usageService);
+  registerKnowledgeRoutes(app, authService, knowledge);
+  registerSuggestionRoutes(app, authService, suggestionService);
   registerRealtimeGateway(app, {
     authService,
     sessions,
     latency,
-    ...(onTranscript ? { onTranscript } : {}),
+    hub,
+    onTranscript: (subject, event) => {
+      suggestionService.handleTranscriptEvent(subject, event);
+      onTranscript?.(subject, event);
+    },
   });
 
   return app;
