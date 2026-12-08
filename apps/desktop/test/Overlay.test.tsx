@@ -201,6 +201,8 @@ async function renderOverlay(initial = status()) {
   const fake = fakeBridge(initial);
   render(<Overlay bridge={fake.bridge} />);
   await screen.findByText("Sin sugerencias todavía");
+  // Flush passive effects (e.g., expanded-mode Escape keydown listener).
+  await act(async () => {});
   return fake;
 }
 
