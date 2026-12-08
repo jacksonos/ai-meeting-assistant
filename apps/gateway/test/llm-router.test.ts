@@ -5,7 +5,7 @@ import { LatencyTracker } from "../src/infrastructure/logging/latency-metrics.ts
 import { EnvCredentialStore } from "../src/infrastructure/security/credentials.ts";
 import { LlmRouter } from "../src/modules/llm-router/router.ts";
 import { UsageService } from "../src/modules/usage/service.ts";
-import type { GenerateRequest, LLMEvent, LLMProvider } from "../src/providers/llm/llm.interface.ts";
+import type { LLMEvent, LLMProvider } from "../src/providers/llm/llm.interface.ts";
 
 class StubProvider implements LLMProvider {
   readonly id;
@@ -18,7 +18,7 @@ class StubProvider implements LLMProvider {
     this.events = events;
   }
 
-  async *generate(_input: GenerateRequest): AsyncIterable<LLMEvent> {
+  async *generate(): AsyncIterable<LLMEvent> {
     for (const ev of this.events) {
       yield ev;
     }
