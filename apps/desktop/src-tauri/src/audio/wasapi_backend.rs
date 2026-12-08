@@ -13,11 +13,12 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use ::wasapi::{
-    AudioCaptureClient, AudioClientProperties, Device, DeviceEnumerator, Direction, Handle,
-    StreamCategory, StreamMode, WasapiError, initialize_mta,
+    AudioCaptureClient, AudioClientProperties, Device, DeviceEnumerator, DeviceEventCallbacks,
+    DeviceState, Direction, Handle, Role, StreamCategory, StreamMode, WasapiError, initialize_mta,
 };
 use copilot_audio_core::backend::{
-    CaptureBackend, CaptureSink, CaptureStream, DeviceInfo, DeviceKind, DeviceSelection, EventSink,
+    CaptureBackend, CaptureSink, CaptureStream, DeviceEvent, DeviceInfo, DeviceKind,
+    DeviceSelection, EngineEvent, EventSink,
 };
 use copilot_audio_core::convert::InputFormat;
 use copilot_audio_core::{AudioError, Channel};
@@ -53,6 +54,8 @@ pub struct WasapiOptions {
 #[derive(Debug, Default)]
 pub struct WasapiBackend {
     options: WasapiOptions,
+    /// Live device-notification registration (M2 task 10); unregistered on drop.
+    watcher: Option<notifications::Watcher>,
 }
 
 impl WasapiBackend {
@@ -62,7 +65,10 @@ impl WasapiBackend {
     }
 
     pub fn new(options: WasapiOptions) -> Self {
-        Self { options }
+        Self {
+            options,
+            watcher: None,
+        }
     }
 }
 
@@ -254,9 +260,12 @@ impl CaptureBackend for WasapiBackend {
         }))
     }
 
-    /// Device notifications (IMMNotificationClient) are implemented in M2 task 10;
-    /// until then this reports nothing and succeeds.
-    fn watch(&mut self, _events: EventSink) -> Result<(), AudioError> {
+    /// Registers an `IMMNotificationClient` (see `notifications`). A second call
+    /// replaces the previous registration (the old one is unregistered first).
+    fn watch(&mut self, events: EventSink) -> Result<(), AudioError> {
+        // Drop any previous watcher first so events are never delivered twice.
+        self.watcher = None;
+        self.watcher = Some(notifications::Watcher::start(events)?);
         Ok(())
     }
 }
@@ -470,5 +479,199 @@ impl CaptureStream for WasapiStream {
 impl Drop for WasapiStream {
     fn drop(&mut self) {
         let _ = self.stop();
+    }
+}
+
+/// Device hot-plug / default-change notifications (ADR-015 point 8).
+///
+/// Threading: the OS invokes `IMMNotificationClient` callbacks on its own
+/// thread and they must not call back into the enumerator. The callbacks
+/// therefore only push a small message into a channel. A dedicated watcher
+/// thread (COM MTA) owns the enumerator and the registration, resolves device
+/// names, and calls the `EventSink`.
+///
+/// Roles: of the three `ERole`s only `eConsole` is forwarded for default-device
+/// changes. Windows fires one notification per role, so forwarding all would
+/// triple the events; the engine only cares that the default of a kind changed.
+mod notifications {
+    use super::*;
+
+    /// Message from the OS callbacks to the watcher thread.
+    enum Msg {
+        Added(String),
+        Removed(String),
+        State(String, DeviceState),
+        DefaultChanged(Direction, Role),
+        Stop,
+    }
+
+    /// Owns the watcher thread; dropping it unregisters the notifications.
+    #[derive(Debug)]
+    pub(super) struct Watcher {
+        tx: Sender<Msg>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl std::fmt::Debug for Msg {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Msg")
+        }
+    }
+
+    pub(super) fn is_active(state: &DeviceState) -> bool {
+        matches!(state, DeviceState::Active)
+    }
+
+    pub(super) fn kind_of(direction: Direction) -> DeviceKind {
+        match direction {
+            Direction::Render => DeviceKind::Render,
+            Direction::Capture => DeviceKind::Capture,
+        }
+    }
+
+    /// Only the console role is forwarded (see module docs).
+    pub(super) fn is_forwarded_role(role: &Role) -> bool {
+        matches!(role, Role::Console)
+    }
+
+    impl Watcher {
+        pub(super) fn start(events: EventSink) -> Result<Self, AudioError> {
+            let (tx, rx) = mpsc::channel::<Msg>();
+            let (ready_tx, ready_rx) = mpsc::channel::<Result<(), AudioError>>();
+            let cb_tx = tx.clone();
+            let thread = thread::Builder::new()
+                .name("wasapi-watch".into())
+                .spawn(move || run(rx, cb_tx, events, ready_tx))
+                .map_err(|e| AudioError::Backend(format!("cannot spawn watcher thread: {e}")))?;
+            match ready_rx.recv() {
+                Ok(Ok(())) => Ok(Self {
+                    tx,
+                    thread: Some(thread),
+                }),
+                Ok(Err(e)) => {
+                    let _ = thread.join();
+                    Err(e)
+                }
+                Err(_) => {
+                    let _ = thread.join();
+                    Err(AudioError::Backend(
+                        "watcher thread ended during setup".into(),
+                    ))
+                }
+            }
+        }
+    }
+
+    impl Drop for Watcher {
+        fn drop(&mut self) {
+            let _ = self.tx.send(Msg::Stop);
+            if let Some(t) = self.thread.take() {
+                let _ = t.join();
+            }
+        }
+    }
+
+    fn run(
+        rx: Receiver<Msg>,
+        cb_tx: Sender<Msg>,
+        events: EventSink,
+        ready: Sender<Result<(), AudioError>>,
+    ) {
+        let setup =
+            || -> Result<(DeviceEnumerator, ::wasapi::DeviceEventRegistration), AudioError> {
+                init_com()?;
+                let enumerator = DeviceEnumerator::new().map_err(|e| map_wasapi_error(&e))?;
+                let mut cbs = DeviceEventCallbacks::new();
+                // Each callback only forwards; a closed channel (shutdown) is ignored.
+                let t = cb_tx.clone();
+                cbs.set_device_added_callback(move |id| {
+                    let _ = t.send(Msg::Added(id));
+                });
+                let t = cb_tx.clone();
+                cbs.set_device_removed_callback(move |id| {
+                    let _ = t.send(Msg::Removed(id));
+                });
+                let t = cb_tx.clone();
+                cbs.set_device_state_callback(move |id, state| {
+                    let _ = t.send(Msg::State(id, state));
+                });
+                let t = cb_tx;
+                cbs.set_default_device_callback(move |dir, role, _id| {
+                    if is_forwarded_role(&role) {
+                        let _ = t.send(Msg::DefaultChanged(dir, role));
+                    }
+                });
+                let reg = enumerator
+                    .register_notification_callback(cbs)
+                    .map_err(|e| map_wasapi_error(&e))?;
+                Ok((enumerator, reg))
+            };
+        let (enumerator, registration) = match setup() {
+            Ok(v) => {
+                let _ = ready.send(Ok(()));
+                v
+            }
+            Err(e) => {
+                let _ = ready.send(Err(e));
+                return;
+            }
+        };
+
+        while let Ok(msg) = rx.recv() {
+            let event = match msg {
+                Msg::Stop => break,
+                Msg::Removed(id) => DeviceEvent::Removed { id },
+                Msg::State(id, state) => DeviceEvent::StateChanged {
+                    active: is_active(&state),
+                    id,
+                },
+                Msg::DefaultChanged(dir, _) => DeviceEvent::DefaultChanged { kind: kind_of(dir) },
+                Msg::Added(id) => {
+                    // Name/kind lookup happens here, off the OS callback thread. A
+                    // device that already vanished is skipped (a Removed follows).
+                    let Ok(device) = enumerator.get_device(&id) else {
+                        continue;
+                    };
+                    let kind = kind_of(device.get_direction());
+                    let name = device.get_friendlyname().unwrap_or_else(|_| id.clone());
+                    DeviceEvent::Added(DeviceInfo {
+                        id,
+                        name,
+                        kind,
+                        is_default: false,
+                    })
+                }
+            };
+            events(EngineEvent::Device(event));
+        }
+        // Unregister before the enumerator goes away.
+        drop(registration);
+        drop(enumerator);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn state_maps_to_active() {
+            assert!(is_active(&DeviceState::Active));
+            assert!(!is_active(&DeviceState::Disabled));
+            assert!(!is_active(&DeviceState::NotPresent));
+            assert!(!is_active(&DeviceState::Unplugged));
+        }
+
+        #[test]
+        fn direction_maps_to_kind() {
+            assert_eq!(kind_of(Direction::Render), DeviceKind::Render);
+            assert_eq!(kind_of(Direction::Capture), DeviceKind::Capture);
+        }
+
+        #[test]
+        fn only_console_role_forwarded() {
+            assert!(is_forwarded_role(&Role::Console));
+            assert!(!is_forwarded_role(&Role::Multimedia));
+            assert!(!is_forwarded_role(&Role::Communications));
+        }
     }
 }
