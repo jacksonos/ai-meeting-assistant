@@ -1,11 +1,7 @@
 import type { LlmProviderId, ModelInfo, ModelProfile } from "@copilot/contracts";
 import type { GatewayConfig } from "../../config.ts";
 import type { LatencyTracker } from "../../infrastructure/logging/latency-metrics.ts";
-import type {
-  GenerateRequest,
-  LLMEvent,
-  LLMProvider,
-} from "../../providers/llm/llm.interface.ts";
+import type { GenerateRequest, LLMEvent, LLMProvider } from "../../providers/llm/llm.interface.ts";
 import type { UsageService } from "../usage/service.ts";
 
 export interface ModelRoute {

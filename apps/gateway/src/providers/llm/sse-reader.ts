@@ -4,9 +4,7 @@ export interface SseFrame {
 }
 
 /** Parses an HTTP `ReadableStream<Uint8Array>` into Server-Sent Events frames. */
-export async function* readSseStream(
-  body: ReadableStream<Uint8Array>,
-): AsyncIterable<SseFrame> {
+export async function* readSseStream(body: ReadableStream<Uint8Array>): AsyncIterable<SseFrame> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";

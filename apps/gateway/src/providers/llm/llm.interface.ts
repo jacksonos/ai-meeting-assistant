@@ -32,10 +32,7 @@ export interface LLMProvider {
   cancel(requestId: string): Promise<void>;
 }
 
-export type LlmProviderErrorCode =
-  | "PROVIDER_NOT_CONFIGURED"
-  | "UPSTREAM_ERROR"
-  | "CANCELLED";
+export type LlmProviderErrorCode = "PROVIDER_NOT_CONFIGURED" | "UPSTREAM_ERROR" | "CANCELLED";
 
 export class LlmProviderError extends Error {
   readonly code: LlmProviderErrorCode;

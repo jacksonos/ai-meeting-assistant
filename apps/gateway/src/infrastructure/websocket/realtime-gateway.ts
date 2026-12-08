@@ -10,7 +10,10 @@ export type TranscriptListener = (
   event: Extract<CopilotEvent, { type: "transcript.delta" | "transcript.final" }>,
 ) => void;
 
-function isValidTranscriptSegment(raw: unknown, expectedStatus: "partial" | "final"): raw is TranscriptSegment {
+function isValidTranscriptSegment(
+  raw: unknown,
+  expectedStatus: "partial" | "final",
+): raw is TranscriptSegment {
   if (!raw || typeof raw !== "object") return false;
   const seg = raw as Partial<TranscriptSegment>;
   return (
