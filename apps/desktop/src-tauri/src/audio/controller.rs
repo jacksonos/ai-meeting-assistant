@@ -123,11 +123,14 @@ fn idx(c: Channel) -> usize {
     }
 }
 
+type StatusObserver = Arc<Mutex<Option<Box<dyn Fn(&AudioStatus) + Send + Sync>>>>;
+
 pub struct AudioController {
     /// `None`: no backend in this build; commands return `UNAVAILABLE`.
     available: bool,
     communications_mode: Arc<AtomicBool>,
     app: Mutex<Option<AppHandle>>,
+    status_observer: StatusObserver,
     inner: Mutex<Inner>,
 }
 
@@ -150,6 +153,7 @@ impl Default for AudioController {
             available: engine.is_some(),
             communications_mode,
             app: Mutex::new(None),
+            status_observer: Arc::new(Mutex::new(None)),
             inner: Mutex::new(Inner {
                 engine,
                 enabled: [true, true],
@@ -164,13 +168,27 @@ impl AudioController {
     pub fn init(&self, app: &AppHandle) {
         *lock(&self.app) = Some(app.clone());
         if let Some(engine) = lock(&self.inner).engine.as_ref() {
-            Self::attach(engine, app);
+            Self::attach(engine, app, &self.status_observer);
         }
     }
 
-    fn attach(engine: &AudioEngine, app: &AppHandle) {
+    /// Registers a secondary observer invoked on every audio status change.
+    pub fn set_status_observer(&self, cb: Box<dyn Fn(&AudioStatus) + Send + Sync>) {
+        *lock(&self.status_observer) = Some(cb);
+    }
+
+    /// Takes the frame receiver for `channel` so transcription can consume it.
+    pub fn subscribe(&self, channel: Channel) -> Option<copilot_audio_core::queue::FrameReceiver> {
+        self.engine().ok()?.subscribe(channel)
+    }
+
+    fn attach(engine: &AudioEngine, app: &AppHandle, observer: &StatusObserver) {
         let a = app.clone();
+        let obs = Arc::clone(observer);
         engine.on_status(Box::new(move |s: AudioStatus| {
+            if let Some(cb) = lock(&obs).as_ref() {
+                cb(&s);
+            }
             if let Err(e) = a.emit_to(MAIN_WINDOW, STATUS_EVENT, s) {
                 eprintln!("failed to emit {STATUS_EVENT}: {e}");
             }

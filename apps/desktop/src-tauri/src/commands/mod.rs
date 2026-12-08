@@ -2,11 +2,14 @@
 
 use copilot_audio_core::engine::AudioStatus;
 use copilot_audio_core::{Channel, DeviceInfo, DeviceSelection};
+use copilot_contracts::TranscriptionLanguageMode;
+use copilot_transcription_core::TranscriptionStatus;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::audio::AudioController;
 use crate::overlay::{OverlayController, OverlayStatus};
+use crate::transcription::TranscriptionController;
 use crate::windows::OverlayMode;
 
 #[derive(Debug, Serialize, PartialEq, Eq)]
@@ -102,6 +105,22 @@ pub fn set_communications_mode(
     enabled: bool,
 ) -> Result<AudioStatus, String> {
     audio.set_communications_mode(enabled)
+}
+
+#[tauri::command]
+pub fn get_transcription_status(
+    transcription: State<'_, TranscriptionController>,
+) -> Result<TranscriptionStatus, String> {
+    transcription.status()
+}
+
+#[tauri::command]
+pub fn set_transcription_config(
+    transcription: State<'_, TranscriptionController>,
+    language: TranscriptionLanguageMode,
+    vocabulary_prompt: String,
+) -> Result<TranscriptionStatus, String> {
+    transcription.set_config(language, vocabulary_prompt)
 }
 
 #[cfg(test)]
