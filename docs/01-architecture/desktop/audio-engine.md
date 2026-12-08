@@ -112,3 +112,12 @@ Cada canal tiene además su propio estado: `Disabled`, `Starting`, `Capturing`, 
 
 - En builds de depuración, `COPILOT_AUDIO_BACKEND=synthetic` arranca la app sin dispositivos.
 - Ningún test escribe ni versiona audio (ADR-010).
+
+### Notas de implementación
+
+- **Reinicio de streams:** los streams WASAPI no se pueden reiniciar. Pausar/reanudar y los cambios de dispositivo cierran y reabren el stream. El pipeline se reutiliza con `reset`; `seq` continúa y el primer frame tras reabrir lleva `discontinuity`.
+- **Marca de tiempo:** el reloj del pipeline se ancla al QPC de los paquetes; el silencio avanza el reloj para que `captured_at_ns` siga la pared.
+- **Reconexión:** el backoff se reinicia tras 5 s estables. Los errores de streams antiguos se ignoran mediante una generación por stream.
+- **Modo comunicaciones:** bandera compartida leída al abrir el micrófono. Cambiarla durante la escucha reabre solo el micrófono.
+- **Feature `synthetic-audio`:** no está activa por defecto; `pnpm dev:desktop` la activa. `COPILOT_AUDIO_BACKEND=synthetic` solo tiene efecto en builds de depuración con esa feature.
+- **Contrato IPC:** la fuente de verdad son los comentarios de cabecera de `apps/desktop/src-tauri/src/audio/controller.rs` (comandos, argumentos y eventos). La lista de arriba es un resumen.

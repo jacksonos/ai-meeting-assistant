@@ -87,6 +87,8 @@ docs/
 | [ADR-012](04-adr/ADR-012-direct-asr-ephemeral-token.md) | Audio directo escritorio → ASR con token temporal; el gateway recibe solo texto.    |
 | [ADR-013](04-adr/ADR-013-json-schema-contracts.md)      | Contratos en JSON Schema con tipos TS y Rust generados.                             |
 | [ADR-014](04-adr/ADR-014-global-hotkeys.md)             | Atajos `Ctrl+Alt+…`; `Esc` solo con el overlay enfocado.                            |
+| [ADR-015](04-adr/ADR-015-audio-engine-design.md)        | Motor de audio: crate core + WASAPI, VAD por energía, cola que descarta lo antiguo. |
+| [ADR-016](04-adr/ADR-016-capture-consent-and-echo.md)   | Captura solo tras "Escuchar"; aviso de eco sin cancelación en v1.                   |
 
 Orden de ejecución v1: M0 → M1 → M2 → M3 → M5 → M4 → M7 ([roadmap](05-plan/roadmap.md)).
 
