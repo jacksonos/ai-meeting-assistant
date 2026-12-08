@@ -89,6 +89,7 @@ docs/
 | [ADR-014](04-adr/ADR-014-global-hotkeys.md)             | Atajos `Ctrl+Alt+…`; `Esc` solo con el overlay enfocado.                            |
 | [ADR-015](04-adr/ADR-015-audio-engine-design.md)        | Motor de audio: crate core + WASAPI, VAD por energía, cola que descarta lo antiguo. |
 | [ADR-016](04-adr/ADR-016-capture-consent-and-echo.md)   | Captura solo tras "Escuchar"; aviso de eco sin cancelación en v1.                   |
+| [ADR-017](04-adr/ADR-017-transcription-engine-design.md) | Transcripción directa con OpenAI Realtime (`gpt-4o-transcribe`) y gateway mínimo M3. |
 
 Orden de ejecución v1: M0 → M1 → M2 → M3 → M5 → M4 → M7 ([roadmap](05-plan/roadmap.md)).
 
