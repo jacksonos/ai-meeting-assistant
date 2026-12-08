@@ -77,17 +77,17 @@ impl SuggestionController {
 
         let alts = vec![
             SuggestionAlternative {
-                rank: 1,
+                rank: std::num::NonZero::new(1).unwrap(),
                 label: "Opción 1".try_into().unwrap(),
                 text: "Podemos mantener la latencia P95 bajo 2,5 s con detección heurística y streaming.".into(),
             },
             SuggestionAlternative {
-                rank: 2,
+                rank: std::num::NonZero::new(2).unwrap(),
                 label: "Opción 2".try_into().unwrap(),
                 text: "El presupuesto actual reserva <300 ms para detección y ~1 s para el primer token.".into(),
             },
             SuggestionAlternative {
-                rank: 3,
+                rank: std::num::NonZero::new(3).unwrap(),
                 label: "Opción 3".try_into().unwrap(),
                 text: "Si hay picos de carga, el router cambia automáticamente al perfil ultra rápido.".into(),
             },
