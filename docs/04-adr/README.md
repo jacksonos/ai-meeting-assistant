@@ -1,0 +1,34 @@
+---
+title: Architecture Decision Records
+source: §13
+status: reference
+---
+
+# ADRs
+
+| ADR                                              | Decisión                                                    | Estado       |
+| ------------------------------------------------ | ----------------------------------------------------------- | ------------ |
+| [ADR-001](ADR-001-tauri-react.md)                | Tauri 2 + React                                             | proposed     |
+| [ADR-002](ADR-002-rust-native-core.md)           | Rust para native core                                       | proposed     |
+| [ADR-003](ADR-003-wasapi-audio.md)               | WASAPI para audio                                           | proposed     |
+| [ADR-004](ADR-004-cloud-transcription.md)        | Cloud transcription                                         | proposed     |
+| [ADR-005](ADR-005-independent-ai-gateway.md)     | AI Gateway independiente                                    | proposed     |
+| [ADR-006](ADR-006-fast-path-agent-path.md)       | Fast Path / Agent Path                                      | proposed     |
+| [ADR-007](ADR-007-local-agent-bridge.md)         | Agent Bridge local                                          | proposed     |
+| [ADR-008](ADR-008-sqlite-postgresql.md)          | SQLite + PostgreSQL                                         | proposed     |
+| [ADR-009](ADR-009-win32-capture-exclusion.md)    | Exclusión Win32 de captura                                  | proposed     |
+| [ADR-010](ADR-010-no-audio-storage.md)           | No almacenar audio por defecto                              | proposed     |
+| [ADR-011](ADR-011-v1-fast-path-only.md)          | v1 solo Fast Path; Agent Path post-v1 (modifica 006, 007)   | **accepted** |
+| [ADR-012](ADR-012-direct-asr-ephemeral-token.md) | Audio directo al ASR con token temporal (modifica 004, 005) | **accepted** |
+| [ADR-013](ADR-013-json-schema-contracts.md)      | JSON Schema como fuente única de contratos                  | **accepted** |
+| [ADR-014](ADR-014-global-hotkeys.md)             | Atajos globales Ctrl+Alt                                    | **accepted** |
+
+## Plantilla
+
+Cada ADR documenta: **Contexto, Decisión, Alternativas consideradas, Consecuencias, Estado**.
+
+Estados válidos: `proposed`, `accepted`, `deprecated`, `superseded`.
+
+Nombre de archivo: `ADR-NNN-slug-en-kebab-case.md`. Un ADR que reemplaza a otro lo indica con `supersedes: ADR-NNN`, y el reemplazado pasa a `superseded`.
+
+> Nota: el original solo da el título y el estado de cada ADR. El contexto, la decisión y las consecuencias se han sacado de las secciones del plan. Las alternativas no están documentadas y quedan como TODO.
