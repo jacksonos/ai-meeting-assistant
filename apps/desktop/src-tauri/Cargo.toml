@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 # `COPILOT_AUDIO_BACKEND=synthetic` (no audio hardware needed). Off by default;
 # `pnpm dev:desktop` enables it. The env var is ignored in release builds.
 default = []
-synthetic-audio = ["copilot-audio-core/testing"]
+synthetic-audio = ["copilot-audio-core/testing", "copilot-transcription-core/testing"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -27,6 +27,8 @@ serde_json = "1"
 raw-window-handle = "0.6.2"
 tauri-plugin-global-shortcut = "2.4.1"
 copilot-audio-core = { path = "../crates/audio-core" }
+copilot-contracts = { path = "../../../packages/contracts/rust" }
+copilot-transcription-core = { path = "../crates/transcription-core" }
 
 [target."cfg(windows)".dependencies]
 wasapi = "0.28.0"

@@ -1,3 +1,11 @@
+import type {
+  TranscriptSegment,
+  TranscriptSource,
+  TranscriptionLanguageMode,
+} from "@copilot/contracts";
+
+export type { TranscriptSegment, TranscriptSource, TranscriptionLanguageMode };
+
 // Mirrors the Rust types in src-tauri/src/{overlay.rs,windows,hotkeys}.
 // Desktop-internal IPC, so it is not part of @copilot/contracts.
 
@@ -84,4 +92,26 @@ export interface AudioLevels {
   system: MeterSnapshot;
   microphone: MeterSnapshot;
   echoSuspected: boolean;
+}
+
+// Transcription IPC: mirrors transcription-core (lib.rs) JSON.
+
+export type ChannelTranscriptionState =
+  | { kind: "idle" }
+  | { kind: "connecting" }
+  | { kind: "streaming" }
+  | { kind: "reconnecting"; attempt: number }
+  | { kind: "error"; message: string };
+
+export interface TranscriptionStatus {
+  sessionId: string | null;
+  language: TranscriptionLanguageMode;
+  vocabularyPrompt: string;
+  system: ChannelTranscriptionState;
+  microphone: ChannelTranscriptionState;
+}
+
+export interface TranscriptionConfigUpdate {
+  language: TranscriptionLanguageMode;
+  vocabularyPrompt: string;
 }

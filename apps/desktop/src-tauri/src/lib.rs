@@ -13,6 +13,7 @@ use tauri::Manager;
 
 use audio::AudioController;
 use overlay::OverlayController;
+use transcription::TranscriptionController;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -20,10 +21,13 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(OverlayController::default())
         .manage(AudioController::default())
+        .manage(TranscriptionController::default())
         .setup(|app| {
             let handle = app.handle();
             let controller = app.state::<OverlayController>();
             controller.init(handle)?;
+            app.state::<TranscriptionController>()
+                .init(handle, &app.state::<AudioController>());
             app.state::<AudioController>().init(handle);
             let failures = hotkeys::register_defaults(handle);
             for failure in &failures {
@@ -48,11 +52,14 @@ pub fn run() {
             commands::set_channel_enabled,
             commands::set_audio_device,
             commands::set_communications_mode,
+            commands::get_transcription_status,
+            commands::set_transcription_config,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                app.state::<TranscriptionController>().shutdown();
                 app.state::<AudioController>().shutdown();
             }
         });

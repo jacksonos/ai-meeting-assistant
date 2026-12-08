@@ -10,6 +10,9 @@ import type {
   HotkeyAction,
   OverlayMode,
   OverlayStatus,
+  TranscriptSegment,
+  TranscriptionConfigUpdate,
+  TranscriptionStatus,
 } from "../src/overlay/types";
 
 function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
@@ -51,13 +54,27 @@ const DEVICES: DeviceInfo[] = [
   { id: "c1", name: "Micro USB", kind: "capture", isDefault: true },
 ];
 
+function transcriptionStatus(overrides: Partial<TranscriptionStatus> = {}): TranscriptionStatus {
+  return {
+    sessionId: null,
+    language: "auto",
+    vocabularyPrompt: "",
+    system: { kind: "idle" },
+    microphone: { kind: "idle" },
+    ...overrides,
+  };
+}
+
 function fakeBridge(initial: OverlayStatus) {
   let current = initial;
   let audio = audioStatus();
+  let transcription = transcriptionStatus();
   let emitAudio: (s: AudioStatus) => void = () => {};
   let emitLevels: (l: AudioLevels) => void = () => {};
   let emitStatus: (s: OverlayStatus) => void = () => {};
   let emitHotkey: (a: HotkeyAction) => void = () => {};
+  let emitSegment: (seg: TranscriptSegment) => void = () => {};
+  let emitTranscriptionStatus: (s: TranscriptionStatus) => void = () => {};
   const bridge = {
     appInfo: vi.fn(async () => ({ name: "AI Meeting Copilot", version: "0.1.0" })),
     getStatus: vi.fn(async () => current),
@@ -90,6 +107,23 @@ function fakeBridge(initial: OverlayStatus) {
       emitLevels = h;
       return () => {};
     }),
+    getTranscriptionStatus: vi.fn(async () => transcription),
+    setTranscriptionConfig: vi.fn(async (cfg: TranscriptionConfigUpdate) => {
+      transcription = {
+        ...transcription,
+        language: cfg.language,
+        vocabularyPrompt: cfg.vocabularyPrompt,
+      };
+      return transcription;
+    }),
+    onTranscriptionSegment: vi.fn(async (h: (seg: TranscriptSegment) => void) => {
+      emitSegment = h;
+      return () => {};
+    }),
+    onTranscriptionStatus: vi.fn(async (h: (s: TranscriptionStatus) => void) => {
+      emitTranscriptionStatus = h;
+      return () => {};
+    }),
   } satisfies OverlayBridge;
   return {
     bridge,
@@ -97,6 +131,9 @@ function fakeBridge(initial: OverlayStatus) {
     pushLevels: (l: AudioLevels) => act(() => emitLevels(l)),
     pushStatus: (s: OverlayStatus) => act(() => emitStatus(s)),
     pressHotkey: (a: HotkeyAction) => act(() => emitHotkey(a)),
+    pushSegment: (seg: TranscriptSegment) => act(() => emitSegment(seg)),
+    pushTranscriptionStatus: (s: TranscriptionStatus) =>
+      act(() => emitTranscriptionStatus((transcription = s))),
   };
 }
 
@@ -299,5 +336,93 @@ describe("Overlay audio", () => {
     bridge.startListening.mockRejectedValueOnce("Sin dispositivo");
     fireEvent.click(await screen.findByRole("button", { name: "Escuchar" }));
     await screen.findByText(/Sin dispositivo/);
+  });
+});
+
+describe("Overlay transcription", () => {
+  it("updates partial segments in place by id when final arrives", async () => {
+    const { pushSegment } = await renderOverlay(status({ mode: "expanded" }));
+    pushSegment({
+      id: "system:item_1",
+      sessionId: "sess-1",
+      source: "system",
+      text: "Hola",
+      timestamp: 1000,
+      status: "partial",
+      language: "es",
+    });
+    expect(screen.getByText("Hola")).toBeTruthy();
+
+    pushSegment({
+      id: "system:item_1",
+      sessionId: "sess-1",
+      source: "system",
+      text: "Hola equipo, ¿qué tal?",
+      timestamp: 1000,
+      status: "final",
+      language: "es",
+    });
+    expect(screen.queryByText("Hola")).toBeNull();
+    expect(screen.getByText("Hola equipo, ¿qué tal?")).toBeTruthy();
+  });
+
+  it("renders both system and microphone sources and clears transcript", async () => {
+    const { pushSegment } = await renderOverlay(status({ mode: "expanded" }));
+    pushSegment({
+      id: "system:1",
+      sessionId: "s1",
+      source: "system",
+      text: "Remote question",
+      timestamp: 1,
+      status: "final",
+      language: "en",
+    });
+    pushSegment({
+      id: "microphone:1",
+      sessionId: "s1",
+      source: "microphone",
+      text: "Local reply",
+      timestamp: 2,
+      status: "final",
+      language: "en",
+    });
+    expect(screen.getByText("Remote question")).toBeTruthy();
+    expect(screen.getByText("Local reply")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Limpiar" }));
+    expect(screen.getByText("Sin transcripción todavía.")).toBeTruthy();
+  });
+
+  it("updates language and technical vocabulary through the bridge", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    fireEvent.change(screen.getByLabelText("Idioma de transcripción"), {
+      target: { value: "es" },
+    });
+    expect(bridge.setTranscriptionConfig).toHaveBeenLastCalledWith({
+      language: "es",
+      vocabularyPrompt: "",
+    });
+
+    fireEvent.change(screen.getByLabelText("Vocabulario técnico"), {
+      target: { value: "Fastify, WASAPI" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+    expect(bridge.setTranscriptionConfig).toHaveBeenLastCalledWith({
+      language: "es",
+      vocabularyPrompt: "Fastify, WASAPI",
+    });
+  });
+
+  it("renders channel transcription statuses including reconnecting and error", async () => {
+    const { pushTranscriptionStatus } = await renderOverlay(status({ mode: "expanded" }));
+    pushTranscriptionStatus(
+      transcriptionStatus({
+        sessionId: "s1",
+        system: { kind: "reconnecting", attempt: 2 },
+        microphone: { kind: "error", message: "sin token" },
+      }),
+    );
+    expect(screen.getByText("Sistema: Reconectando (intento 2)")).toBeTruthy();
+    expect(screen.getByText("Micrófono: Error: sin token")).toBeTruthy();
   });
 });

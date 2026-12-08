@@ -10,6 +10,9 @@ import type {
   HotkeyAction,
   OverlayMode,
   OverlayStatus,
+  TranscriptSegment,
+  TranscriptionConfigUpdate,
+  TranscriptionStatus,
 } from "./types";
 
 type Unlisten = () => void;
@@ -32,6 +35,10 @@ export interface OverlayBridge {
   setCommunicationsMode(enabled: boolean): Promise<AudioStatus>;
   onAudioStatus(handler: (status: AudioStatus) => void): Promise<Unlisten>;
   onAudioLevels(handler: (levels: AudioLevels) => void): Promise<Unlisten>;
+  getTranscriptionStatus(): Promise<TranscriptionStatus>;
+  setTranscriptionConfig(config: TranscriptionConfigUpdate): Promise<TranscriptionStatus>;
+  onTranscriptionSegment(handler: (segment: TranscriptSegment) => void): Promise<Unlisten>;
+  onTranscriptionStatus(handler: (status: TranscriptionStatus) => void): Promise<Unlisten>;
 }
 
 export const tauriBridge: OverlayBridge = {
@@ -54,4 +61,14 @@ export const tauriBridge: OverlayBridge = {
   setCommunicationsMode: (enabled) => invoke<AudioStatus>("set_communications_mode", { enabled }),
   onAudioStatus: (handler) => listen<AudioStatus>("audio://status", (e) => handler(e.payload)),
   onAudioLevels: (handler) => listen<AudioLevels>("audio://levels", (e) => handler(e.payload)),
+  getTranscriptionStatus: () => invoke<TranscriptionStatus>("get_transcription_status"),
+  setTranscriptionConfig: (config) =>
+    invoke<TranscriptionStatus>("set_transcription_config", {
+      language: config.language,
+      vocabularyPrompt: config.vocabularyPrompt,
+    }),
+  onTranscriptionSegment: (handler) =>
+    listen<TranscriptSegment>("transcription://segment", (e) => handler(e.payload)),
+  onTranscriptionStatus: (handler) =>
+    listen<TranscriptionStatus>("transcription://status", (e) => handler(e.payload)),
 };
