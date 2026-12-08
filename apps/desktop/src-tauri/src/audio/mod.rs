@@ -17,4 +17,4 @@ mod wasapi_backend;
 
 #[cfg(windows)]
 #[allow(unused_imports)]
-pub use wasapi_backend::WasapiBackend;
+pub use wasapi_backend::{WasapiBackend, WasapiOptions};

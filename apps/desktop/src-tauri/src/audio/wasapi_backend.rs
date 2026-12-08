@@ -13,8 +13,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use ::wasapi::{
-    AudioCaptureClient, Device, DeviceEnumerator, Direction, Handle, StreamMode, WasapiError,
-    initialize_mta,
+    AudioCaptureClient, AudioClientProperties, Device, DeviceEnumerator, Direction, Handle,
+    StreamCategory, StreamMode, WasapiError, initialize_mta,
 };
 use copilot_audio_core::backend::{
     CaptureBackend, CaptureSink, CaptureStream, DeviceInfo, DeviceKind, DeviceSelection, EventSink,
@@ -31,13 +31,38 @@ type WasapiRes<T> = Result<T, WasapiError>;
 /// Lower bound for the event wait, so a tiny period never busy-loops.
 const MIN_WAIT_MS: u32 = 20;
 
+/// Backend options.
+///
+/// `Default` reproduces the historical behaviour (all options off).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WasapiOptions {
+    /// Open the MICROPHONE stream with the Windows "communications" category
+    /// (`IAudioClient2::SetClientProperties` with `AudioCategory_Communications`,
+    /// set before `Initialize`), so OEM/Windows voice processing (AEC, Voice
+    /// Clarity, noise suppression) may apply (ADR-016 point 3).
+    ///
+    /// OFF by default (ADR-016). Caveat: Windows may duck (attenuate) other
+    /// audio, e.g. the meeting's own playback, while a communications stream is
+    /// active, depending on the user's "Communications" sound setting. System
+    /// (loopback) streams are never affected. If the property cannot be set, a
+    /// message is logged once and capture continues without it.
+    pub communications_mode: bool,
+}
+
 /// WASAPI capture backend (shared mode, event driven, device mix format).
 #[derive(Debug, Default)]
-pub struct WasapiBackend;
+pub struct WasapiBackend {
+    options: WasapiOptions,
+}
 
 impl WasapiBackend {
-    pub fn new() -> Self {
-        Self
+    /// Backend with default options (same as `WasapiBackend::default()`).
+    pub fn new_default() -> Self {
+        Self::default()
+    }
+
+    pub fn new(options: WasapiOptions) -> Self {
+        Self { options }
     }
 }
 
@@ -163,6 +188,7 @@ impl CaptureBackend for WasapiBackend {
         sink: Box<dyn CaptureSink>,
     ) -> Result<Box<dyn CaptureStream>, AudioError> {
         let selection = selection.clone();
+        let options = self.options;
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(DeviceInfo, InputFormat), AudioError>>();
         let (start_tx, start_rx) = mpsc::channel::<Sender<Result<(), AudioError>>>();
@@ -172,7 +198,7 @@ impl CaptureBackend for WasapiBackend {
             .name(format!("wasapi-{channel:?}"))
             .spawn(move || {
                 let mut sink = sink;
-                match setup(channel, &selection) {
+                match setup(channel, &selection, options) {
                     Ok(mut stream) => {
                         let _ = ready_tx.send(Ok((stream.info.clone(), stream.format)));
                         // Wait for start(); a closed channel means stop()/drop before start.
@@ -246,7 +272,11 @@ struct Setup {
     wait_ms: u32,
 }
 
-fn setup(channel: Channel, selection: &DeviceSelection) -> Result<Setup, AudioError> {
+fn setup(
+    channel: Channel,
+    selection: &DeviceSelection,
+    options: WasapiOptions,
+) -> Result<Setup, AudioError> {
     init_com()?;
     // System audio = loopback on a RENDER endpoint; microphone = CAPTURE endpoint.
     let kind = match channel {
@@ -260,6 +290,16 @@ fn setup(channel: Channel, selection: &DeviceSelection) -> Result<Setup, AudioEr
     let info = device_info(&device, kind, default.as_deref()).map_err(w)?;
 
     let mut client = device.get_iaudioclient().map_err(w)?;
+    if options.communications_mode && channel == Channel::Microphone {
+        // Must happen before Initialize. Best effort: never fails the stream.
+        let props = AudioClientProperties::new().set_category(StreamCategory::Communications);
+        if let Err(e) = client.set_properties(props) {
+            static LOGGED: AtomicBool = AtomicBool::new(false);
+            if !LOGGED.swap(true, Ordering::Relaxed) {
+                eprintln!("wasapi: communications mode unavailable, continuing without it: {e}");
+            }
+        }
+    }
     let mix = client.get_mixformat().map_err(w)?;
     let format = wave_format_to_input(&mix)?;
     let (period_hns, _min) = client.get_device_period().map_err(w)?;
