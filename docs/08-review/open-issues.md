@@ -7,22 +7,22 @@ note: Son hallazgos y propuestas, NO decisiones. Resolver cada uno con un ADR o 
 
 # Problemas abiertos
 
-| ID    | Severidad                                                                           | Tema                                                       | Afecta                     |
-| ----- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------- |
-| OI-01 | ~~Alta~~ **Resuelto ([ADR-014](../04-adr/ADR-014-global-hotkeys.md))**              | Conflictos de atajos con Teams/Slack                       | overlay-windows, M1        |
-| OI-02 | Alta                                                                                | Sin cancelación de eco (AEC)                               | audio-engine, M2           |
-| OI-03 | ~~Alta~~ **Resuelto ([ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))**           | Ruta cloud → Agent Bridge = superficie de ejecución remota | agents, ADR-007            |
-| OI-04 | ~~Alta~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**  | Orden de milestones: M3/M4 dependen de M5                  | roadmap                    |
-| OI-05 | ~~Media~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))** | Salto extra del audio por el gateway                       | high-level, transcription  |
-| OI-06 | Alta                                                                                | Fin de turno y presupuesto de latencia sin definir         | suggestion-engine, metrics |
-| OI-07 | Alta                                                                                | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
-| OI-08 | Media                                                                               | Eventos realtime incompletos                               | realtime-events            |
-| OI-09 | ~~Media~~ **Resuelto ([ADR-013](../04-adr/ADR-013-json-schema-contracts.md))**      | Contratos compartidos Rust ↔ TypeScript                    | contracts, repo-structure  |
-| OI-10 | Media                                                                               | Huecos del modelo de datos                                 | data-model                 |
-| OI-11 | Baja                                                                                | Incoherencias menores del texto                            | varios                     |
-| OI-12 | Media                                                                               | Aspectos operativos ausentes                               | M7                         |
-| OI-13 | Media (mitigado por [ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))              | Estimación optimista                                       | roadmap                    |
-| OI-14 | Media                                                                               | Datos sin verificar                                        | transcription, costs       |
+| ID    | Severidad                                                                                | Tema                                                       | Afecta                     |
+| ----- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------- | -------------------------- |
+| OI-01 | ~~Alta~~ **Resuelto ([ADR-014](../04-adr/ADR-014-global-hotkeys.md))**                   | Conflictos de atajos con Teams/Slack                       | overlay-windows, M1        |
+| OI-02 | ~~Alta~~ **Resuelto para v1 ([ADR-016](../04-adr/ADR-016-capture-consent-and-echo.md))** | Sin cancelación de eco (AEC)                               | audio-engine, M2           |
+| OI-03 | ~~Alta~~ **Resuelto ([ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))**                | Ruta cloud → Agent Bridge = superficie de ejecución remota | agents, ADR-007            |
+| OI-04 | ~~Alta~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**       | Orden de milestones: M3/M4 dependen de M5                  | roadmap                    |
+| OI-05 | ~~Media~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**      | Salto extra del audio por el gateway                       | high-level, transcription  |
+| OI-06 | Alta                                                                                     | Fin de turno y presupuesto de latencia sin definir         | suggestion-engine, metrics |
+| OI-07 | Alta                                                                                     | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
+| OI-08 | Media                                                                                    | Eventos realtime incompletos                               | realtime-events            |
+| OI-09 | ~~Media~~ **Resuelto ([ADR-013](../04-adr/ADR-013-json-schema-contracts.md))**           | Contratos compartidos Rust ↔ TypeScript                    | contracts, repo-structure  |
+| OI-10 | Media                                                                                    | Huecos del modelo de datos                                 | data-model                 |
+| OI-11 | Baja                                                                                     | Incoherencias menores del texto                            | varios                     |
+| OI-12 | Media                                                                                    | Aspectos operativos ausentes                               | M7                         |
+| OI-13 | Media (mitigado por [ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))                   | Estimación optimista                                       | roadmap                    |
+| OI-14 | Media                                                                                    | Datos sin verificar                                        | transcription, costs       |
 
 ---
 
@@ -38,6 +38,8 @@ note: Son hallazgos y propuestas, NO decisiones. Resolver cada uno con un ADR o 
 <a id="oi-02"></a>
 
 ## OI-02 — Cancelación de eco
+
+> ✅ **Resuelto para v1 por [ADR-016](../04-adr/ADR-016-capture-consent-and-echo.md):** aviso de eco y auriculares recomendados; la cancelación real queda para después.
 
 Sin auriculares, el micrófono capta el audio del sistema: transcripción duplicada, hablante mal atribuido y preguntas falsas. El §12 menciona el eco, pero el pipeline de audio no lo incluye.
 **Propuesta:** AEC en M2 (p. ej. WebRTC AEC3) o, como mínimo, deduplicación y documentar la limitación.
