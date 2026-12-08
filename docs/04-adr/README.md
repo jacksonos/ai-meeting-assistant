@@ -24,6 +24,7 @@ status: reference
 | [ADR-014](ADR-014-global-hotkeys.md)             | Atajos globales Ctrl+Alt                                                              | **accepted** |
 | [ADR-015](ADR-015-audio-engine-design.md)        | Diseño del motor de audio (crate core + `wasapi`, VAD por energía, cola con descarte) | **accepted** |
 | [ADR-016](ADR-016-capture-consent-and-echo.md)   | Captura solo tras "Escuchar"; eco con aviso, sin cancelación en v1                    | **accepted** |
+| [ADR-017](ADR-017-transcription-engine-design.md) | Diseño del motor de transcripción (crate core, OpenAI Realtime, gateway mínimo M3)   | **accepted** |
 
 ## Plantilla
 

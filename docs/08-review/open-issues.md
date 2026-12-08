@@ -137,4 +137,4 @@ Las 5–8 semanas son optimistas, sobre todo M6 y M7; un rango de 10–14 semana
 
 ## OI-14 — Datos sin verificar
 
-El modelo `gpt-live-transcribe` y su precio de USD 0,017/min no están verificados.
+El modelo preliminar `gpt-live-transcribe` queda sustituido por `gpt-4o-transcribe` / `gpt-4o-mini-transcribe` (verificado en [ADR-017](../04-adr/ADR-017-transcription-engine-design.md)). Queda pendiente verificar el precio vigente por minuto antes del lanzamiento.
