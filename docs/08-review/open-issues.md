@@ -15,12 +15,12 @@ note: Son hallazgos y propuestas, NO decisiones. Resolver cada uno con un ADR o 
 | OI-04 | ~~Alta~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**       | Orden de milestones: M3/M4 dependen de M5                  | roadmap                    |
 | OI-05 | ~~Media~~ **Resuelto ([ADR-012](../04-adr/ADR-012-direct-asr-ephemeral-token.md))**      | Salto extra del audio por el gateway                       | high-level, transcription  |
 | OI-06 | ~~Alta~~ **Resuelto ([ADR-019](../04-adr/ADR-019-suggestion-and-context-engine.md))**    | Fin de turno y presupuesto de latencia sin definir         | suggestion-engine, metrics |
-| OI-07 | Alta                                                                                     | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
+| OI-07 | ~~Alta~~ **Mitigado ([threat-model](../03-security/threat-model.md))**                  | Consentimiento, RGPD y retención de proveedores            | security-privacy           |
 | OI-08 | Media                                                                                    | Eventos realtime incompletos                               | realtime-events            |
 | OI-09 | ~~Media~~ **Resuelto ([ADR-013](../04-adr/ADR-013-json-schema-contracts.md))**           | Contratos compartidos Rust ↔ TypeScript                    | contracts, repo-structure  |
 | OI-10 | Media                                                                                    | Huecos del modelo de datos                                 | data-model                 |
 | OI-11 | Baja                                                                                     | Incoherencias menores del texto                            | varios                     |
-| OI-12 | Media                                                                                    | Aspectos operativos ausentes                               | M7                         |
+| OI-12 | ~~Media~~ **Documentado ([release-checklist](../06-quality/release-checklist.md))**    | Aspectos operativos ausentes                               | M7                         |
 | OI-13 | Media (mitigado por [ADR-011](../04-adr/ADR-011-v1-fast-path-only.md))                   | Estimación optimista                                       | roadmap                    |
 | OI-14 | Media                                                                                    | Datos sin verificar                                        | transcription, costs       |
 

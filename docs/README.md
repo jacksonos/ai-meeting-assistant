@@ -92,6 +92,7 @@ docs/
 | [ADR-017](04-adr/ADR-017-transcription-engine-design.md)   | Transcripción directa con OpenAI Realtime (`gpt-4o-transcribe`) y gateway mínimo M3.     |
 | [ADR-018](04-adr/ADR-018-ai-gateway-design.md)             | AI Gateway unificado: LLM router (OpenAI/Anthropic), sesiones, `/v1/realtime` y consumo. |
 | [ADR-019](04-adr/ADR-019-suggestion-and-context-engine.md) | Context Engine y Suggestion Engine: detección heurística, 3 alternativas y cancelación.  |
+| [ADR-020](04-adr/ADR-020-storage-updates-and-release.md)     | Persistencia local SQLite (`copilot-storage`), updates seguros y release NSIS/MSI.       |
 
 Orden de ejecución v1: M0 → M1 → M2 → M3 → M5 → M4 → M7 ([roadmap](05-plan/roadmap.md)).
 
