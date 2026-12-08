@@ -4,3 +4,5 @@ target/
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/icons/
 docs/_source/
+.claude/
+CLAUDE.md
