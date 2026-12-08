@@ -26,6 +26,7 @@ status: reference
 | [ADR-016](ADR-016-capture-consent-and-echo.md)    | Captura solo tras "Escuchar"; eco con aviso, sin cancelación en v1                    | **accepted** |
 | [ADR-017](ADR-017-transcription-engine-design.md) | Diseño del motor de transcripción (crate core, OpenAI Realtime, gateway mínimo M3)    | **accepted** |
 | [ADR-018](ADR-018-ai-gateway-design.md)           | Diseño del AI Gateway unificado (LLM router, sesiones, /v1/realtime, consumo)         | **accepted** |
+| [ADR-019](ADR-019-suggestion-and-context-engine.md) | Diseño del Context Engine y Suggestion Engine (detección heurística, 3 alternativas)  | **accepted** |
 
 ## Plantilla
 
