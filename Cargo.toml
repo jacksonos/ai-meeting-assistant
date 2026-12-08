@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop/src-tauri", "packages/contracts/rust", "apps/desktop/crates/audio-core"]
+members = [
+    "apps/desktop/src-tauri",
+    "packages/contracts/rust",
+    "apps/desktop/crates/audio-core",
+    "apps/desktop/crates/transcription-core",
+]
 
 # Release profile for the desktop app: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
