@@ -20,7 +20,7 @@
 //! | `set_audio_paused` | `{ paused: boolean }` | `AudioStatus` (ignored when Idle) |
 //! | `set_channel_enabled` | `{ channel: "system"\|"microphone", enabled: boolean }` | `AudioStatus` |
 //! | `set_audio_device` | `{ channel, selection: DeviceSelection }` | `AudioStatus` |
-//! | `set_communications_mode` | `{ enabled: boolean }` | `AudioStatus`; rejected with `"Detén la escucha para cambiar este ajuste"` unless Idle. Default off. |
+//! | `set_communications_mode` | `{ enabled: boolean }` | `AudioStatus`. Default off. Never blocks; the engine is not recreated. While Idle/Paused-closed it applies at the next stream open; while Listening the microphone channel is reopened (via `select_device` with its current selection) so it applies within moments. |
 //!
 //! `DeviceSelection` is `{"kind":"default"}` or `{"kind":"specific","id":"<device id>"}`.
 //! `DeviceInfo` is `{"id":"..","name":"..","kind":"render"|"capture","isDefault":true}`.
@@ -47,12 +47,15 @@
 //!
 //! # Backend selection
 //!
-//! Windows: WASAPI. Debug builds with the `synthetic-audio` feature (default)
-//! and `COPILOT_AUDIO_BACKEND=synthetic`: `FakeBackend` with speech-like audio.
-//! Non-Windows: synthetic (when the feature is enabled).
+//! Windows: WASAPI. Debug builds with the `synthetic-audio` feature (off by
+//! default; `pnpm dev:desktop` enables it) and `COPILOT_AUDIO_BACKEND=synthetic`:
+//! `FakeBackend` with speech-like audio. Non-Windows: synthetic when the
+//! feature is enabled, otherwise audio is unavailable and commands return an error.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use copilot_audio_core::backend::CaptureBackend;
 use copilot_audio_core::engine::{AudioEngine, AudioLevels, AudioStatus, EngineConfig};
 use copilot_audio_core::{Channel, DeviceInfo, DeviceSelection};
 use tauri::{AppHandle, Emitter};
@@ -61,8 +64,8 @@ use crate::overlay::MAIN_WINDOW;
 
 pub const STATUS_EVENT: &str = "audio://status";
 pub const LEVELS_EVENT: &str = "audio://levels";
-const STOP_TO_CHANGE: &str = "Detén la escucha para cambiar este ajuste";
 const SHUT_DOWN: &str = "El motor de audio está detenido";
+const UNAVAILABLE: &str = "audio no disponible en esta plataforma";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BackendKind {
@@ -73,34 +76,27 @@ enum BackendKind {
 }
 
 /// Pure selection logic. `env` is the value of `COPILOT_AUDIO_BACKEND`.
+/// `None` means no backend exists in this build (non-Windows, no feature).
 #[cfg_attr(not(feature = "synthetic-audio"), allow(unused_variables))]
-fn select_backend(env: Option<&str>, debug: bool) -> BackendKind {
+fn select_backend(env: Option<&str>, debug: bool) -> Option<BackendKind> {
     #[cfg(feature = "synthetic-audio")]
     if !cfg!(windows) || (debug && env == Some("synthetic")) {
-        return BackendKind::Synthetic;
+        return Some(BackendKind::Synthetic);
     }
     #[cfg(windows)]
-    return BackendKind::Wasapi;
-    #[cfg(all(not(windows), not(feature = "synthetic-audio")))]
-    compile_error!("a non-Windows build needs the `synthetic-audio` feature");
+    return Some(BackendKind::Wasapi);
+    #[cfg(not(windows))]
+    None
 }
 
-fn make_backend(
-    kind: BackendKind,
-    communications_mode: bool,
-) -> Box<dyn copilot_audio_core::backend::CaptureBackend> {
-    #[cfg(not(windows))]
-    let _ = communications_mode;
+/// `comms` is the shared communications-mode flag read by the WASAPI backend
+/// each time it opens a stream.
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn make_backend(kind: BackendKind, comms: &Arc<AtomicBool>) -> Box<dyn CaptureBackend> {
     match kind {
         #[cfg(windows)]
-        BackendKind::Wasapi if !communications_mode => {
-            Box::new(super::wasapi_backend::WasapiBackend::new_default())
-        }
-        #[cfg(windows)]
-        BackendKind::Wasapi => Box::new(super::wasapi_backend::WasapiBackend::new(
-            super::wasapi_backend::WasapiOptions {
-                communications_mode,
-            },
+        BackendKind::Wasapi => Box::new(super::wasapi_backend::WasapiBackend::with_shared_flag(
+            Arc::clone(comms),
         )),
         #[cfg(feature = "synthetic-audio")]
         BackendKind::Synthetic => {
@@ -116,7 +112,6 @@ fn make_backend(
 
 struct Inner {
     engine: Option<Arc<AudioEngine>>,
-    communications_mode: bool,
     enabled: [bool; 2],
     selection: [DeviceSelection; 2],
 }
@@ -129,7 +124,9 @@ fn idx(c: Channel) -> usize {
 }
 
 pub struct AudioController {
-    kind: BackendKind,
+    /// `None`: no backend in this build; commands return `UNAVAILABLE`.
+    available: bool,
+    communications_mode: Arc<AtomicBool>,
     app: Mutex<Option<AppHandle>>,
     inner: Mutex<Inner>,
 }
@@ -142,15 +139,19 @@ impl Default for AudioController {
     fn default() -> Self {
         let env = std::env::var("COPILOT_AUDIO_BACKEND").ok();
         let kind = select_backend(env.as_deref(), cfg!(debug_assertions));
+        let communications_mode = Arc::new(AtomicBool::new(false));
+        let engine = kind.map(|k| {
+            Arc::new(AudioEngine::new(
+                make_backend(k, &communications_mode),
+                EngineConfig::default(),
+            ))
+        });
         Self {
-            kind,
+            available: engine.is_some(),
+            communications_mode,
             app: Mutex::new(None),
             inner: Mutex::new(Inner {
-                engine: Some(Arc::new(AudioEngine::new(
-                    make_backend(kind, false),
-                    EngineConfig::default(),
-                ))),
-                communications_mode: false,
+                engine,
                 enabled: [true, true],
                 selection: [DeviceSelection::Default, DeviceSelection::Default],
             }),
@@ -184,7 +185,16 @@ impl AudioController {
         lock(&self.inner)
             .engine
             .clone()
-            .ok_or_else(|| SHUT_DOWN.to_string())
+            .ok_or_else(|| self.missing())
+    }
+
+    fn missing(&self) -> String {
+        if self.available {
+            SHUT_DOWN
+        } else {
+            UNAVAILABLE
+        }
+        .to_string()
     }
 
     pub fn status(&self) -> Result<AudioStatus, String> {
@@ -226,7 +236,7 @@ impl AudioController {
         enabled: bool,
     ) -> Result<AudioStatus, String> {
         let mut inner = lock(&self.inner);
-        let e = inner.engine.clone().ok_or_else(|| SHUT_DOWN.to_string())?;
+        let e = inner.engine.clone().ok_or_else(|| self.missing())?;
         inner.enabled[idx(channel)] = enabled;
         drop(inner);
         e.set_channel_enabled(channel, enabled);
@@ -239,45 +249,34 @@ impl AudioController {
         selection: DeviceSelection,
     ) -> Result<AudioStatus, String> {
         let mut inner = lock(&self.inner);
-        let e = inner.engine.clone().ok_or_else(|| SHUT_DOWN.to_string())?;
+        let e = inner.engine.clone().ok_or_else(|| self.missing())?;
         inner.selection[idx(channel)] = selection.clone();
         drop(inner);
         e.select_device(channel, selection);
         Ok(e.status())
     }
 
-    /// Recreates the engine with the new option. Only allowed while Idle.
+    /// Stores the flag read by the WASAPI backend at every stream open. The
+    /// engine is never recreated and this never blocks. If listening, the
+    /// microphone channel is reopened (`select_device` with its current
+    /// selection reopens an enabled channel) so the change takes effect now;
+    /// otherwise it applies at the next open.
     pub fn set_communications_mode(&self, enabled: bool) -> Result<AudioStatus, String> {
-        let old = {
-            let mut inner = lock(&self.inner);
-            let current = inner.engine.clone().ok_or_else(|| SHUT_DOWN.to_string())?;
-            if current.status().listening != copilot_audio_core::supervisor::ListeningState::Idle {
-                return Err(STOP_TO_CHANGE.to_string());
-            }
-            if inner.communications_mode == enabled {
-                return Ok(current.status());
-            }
-            let engine = Arc::new(AudioEngine::new(
-                make_backend(self.kind, enabled),
-                EngineConfig::default(),
-            ));
-            if let Some(app) = lock(&self.app).as_ref() {
-                Self::attach(&engine, app);
-            }
-            for c in [Channel::System, Channel::Microphone] {
-                engine.set_channel_enabled(c, inner.enabled[idx(c)]);
-                engine.select_device(c, inner.selection[idx(c)].clone());
-            }
-            inner.communications_mode = enabled;
-            inner.engine.replace(engine)
+        let (e, selection, mic_enabled) = {
+            let inner = lock(&self.inner);
+            let e = inner.engine.clone().ok_or_else(|| self.missing())?;
+            (
+                e,
+                inner.selection[idx(Channel::Microphone)].clone(),
+                inner.enabled[idx(Channel::Microphone)],
+            )
         };
-        // Dropping the last Arc joins the old supervisor thread outside the lock.
-        drop(old);
-        let status = self.status()?;
-        if let Some(app) = lock(&self.app).as_ref() {
-            let _ = app.emit_to(MAIN_WINDOW, STATUS_EVENT, status.clone());
+        let previous = self.communications_mode.swap(enabled, Ordering::AcqRel);
+        if previous != enabled && mic_enabled {
+            // No-op in the supervisor unless currently listening.
+            e.select_device(Channel::Microphone, selection);
         }
-        Ok(status)
+        Ok(e.status())
     }
 
     /// Stops the engine (joins its thread). Further commands return an error.
@@ -294,12 +293,15 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_defaults_to_wasapi() {
-        assert_eq!(select_backend(None, true), BackendKind::Wasapi);
+        assert_eq!(select_backend(None, true), Some(BackendKind::Wasapi));
         assert_eq!(
             select_backend(Some("synthetic"), false),
-            BackendKind::Wasapi
+            Some(BackendKind::Wasapi)
         );
-        assert_eq!(select_backend(Some("other"), true), BackendKind::Wasapi);
+        assert_eq!(
+            select_backend(Some("other"), true),
+            Some(BackendKind::Wasapi)
+        );
     }
 
     #[cfg(all(windows, feature = "synthetic-audio"))]
@@ -307,7 +309,7 @@ mod tests {
     fn synthetic_only_in_debug_with_env() {
         assert_eq!(
             select_backend(Some("synthetic"), true),
-            BackendKind::Synthetic
+            Some(BackendKind::Synthetic)
         );
     }
 
@@ -330,21 +332,12 @@ mod tests {
 
     #[cfg(feature = "synthetic-audio")]
     #[test]
-    fn communications_mode_rejected_while_listening() {
+    fn communications_mode_never_blocks_or_rejects() {
         let c = AudioController::default();
         assert!(c.set_communications_mode(true).is_ok());
         c.start_listening().unwrap();
-        for _ in 0..100 {
-            if c.status().unwrap().listening != copilot_audio_core::supervisor::ListeningState::Idle
-            {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        assert_eq!(
-            c.set_communications_mode(false),
-            Err(STOP_TO_CHANGE.to_string())
-        );
+        assert!(c.set_communications_mode(false).is_ok());
+        assert!(c.set_communications_mode(true).is_ok());
         c.shutdown();
         assert!(c.status().is_err());
     }

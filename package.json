@@ -10,7 +10,7 @@
     "contracts:generate": "pnpm --filter @copilot/contracts generate",
     "contracts:check": "pnpm --filter @copilot/contracts check",
     "dev:gateway": "pnpm --filter @copilot/gateway dev",
-    "dev:desktop": "pnpm --filter @copilot/desktop tauri dev",
+    "dev:desktop": "pnpm --filter @copilot/desktop tauri dev --features synthetic-audio",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "test": "pnpm -r test",

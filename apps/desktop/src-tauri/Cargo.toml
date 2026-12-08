@@ -12,10 +12,9 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 # `synthetic-audio` links the engine's FakeBackend so debug builds can run with
-# `COPILOT_AUDIO_BACKEND=synthetic` (no audio hardware needed). On by default;
-# a release build can drop it with `--no-default-features`. The env var is
-# ignored in release builds either way.
-default = ["synthetic-audio"]
+# `COPILOT_AUDIO_BACKEND=synthetic` (no audio hardware needed). Off by default;
+# `pnpm dev:desktop` enables it. The env var is ignored in release builds.
+default = []
 synthetic-audio = ["copilot-audio-core/testing"]
 
 [build-dependencies]

@@ -31,6 +31,12 @@ type WasapiRes<T> = Result<T, WasapiError>;
 
 /// Lower bound for the event wait, so a tiny period never busy-loops.
 const MIN_WAIT_MS: u32 = 20;
+/// Upper bound for a stream to open before the supervisor gives up on it.
+const OPEN_TIMEOUT: Duration = Duration::from_secs(5);
+/// Consecutive data-less timeouts on a microphone before backing off.
+const MIC_BACKOFF_AFTER: u32 = 50;
+/// A non-loopback stream with no data for this long is considered failed.
+const MIC_DEAD_AFTER: Duration = Duration::from_secs(5);
 
 /// Backend options.
 ///
@@ -53,20 +59,18 @@ pub struct WasapiOptions {
 /// WASAPI capture backend (shared mode, event driven, device mix format).
 #[derive(Debug, Default)]
 pub struct WasapiBackend {
-    options: WasapiOptions,
+    /// Shared with the controller; read at every `open()`.
+    communications_mode: Arc<AtomicBool>,
     /// Live device-notification registration (M2 task 10); unregistered on drop.
     watcher: Option<notifications::Watcher>,
 }
 
 impl WasapiBackend {
-    /// Backend with default options (same as `WasapiBackend::default()`).
-    pub fn new_default() -> Self {
-        Self::default()
-    }
-
-    pub fn new(options: WasapiOptions) -> Self {
+    /// Backend whose communications-mode flag is owned by the caller and may
+    /// change at any time; each `open()` reads the current value.
+    pub fn with_shared_flag(communications_mode: Arc<AtomicBool>) -> Self {
         Self {
-            options,
+            communications_mode,
             watcher: None,
         }
     }
@@ -194,7 +198,9 @@ impl CaptureBackend for WasapiBackend {
         sink: Box<dyn CaptureSink>,
     ) -> Result<Box<dyn CaptureStream>, AudioError> {
         let selection = selection.clone();
-        let options = self.options;
+        let options = WasapiOptions {
+            communications_mode: self.communications_mode.load(Ordering::Acquire),
+        };
         let stop = Arc::new(AtomicBool::new(false));
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(DeviceInfo, InputFormat), AudioError>>();
         let (start_tx, start_rx) = mpsc::channel::<Sender<Result<(), AudioError>>>();
@@ -238,13 +244,20 @@ impl CaptureBackend for WasapiBackend {
             })
             .map_err(|e| AudioError::Backend(format!("cannot spawn capture thread: {e}")))?;
 
-        let (info, format) = match ready_rx.recv() {
+        let (info, format) = match ready_rx.recv_timeout(OPEN_TIMEOUT) {
             Ok(Ok(v)) => v,
             Ok(Err(e)) => {
                 let _ = handle.join();
                 return Err(e);
             }
-            Err(_) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // Hung driver: tell the thread to quit if it ever wakes, detach it.
+                stop.store(true, Ordering::Release);
+                drop(start_tx);
+                drop(handle);
+                return Err(AudioError::Backend("open timed out".into()));
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 let _ = handle.join();
                 return Err(AudioError::Backend(
                     "capture thread ended during open".into(),
@@ -351,16 +364,29 @@ fn capture_loop(
     let mut buf: Vec<u8> = Vec::new();
     // End of the timeline already delivered (data or silence).
     let mut last_emit = Instant::now();
+    // Microphone watchdog (wasapi 0.28 maps WAIT_FAILED to `EventTimeout`).
+    let mut idle_waits: u32 = 0;
+    let mut last_data = Instant::now();
 
     while !stop.load(Ordering::Acquire) {
         match s.event.wait_for_event(s.wait_ms) {
             Ok(()) => {
-                if let Err(e) = drain(&s.capture, bytes_per_frame, &mut buf, sink) {
-                    let err = map_wasapi_error(&e);
-                    sink.error(err.clone());
-                    return Err(err);
+                let delivered = match drain(&s.capture, bytes_per_frame, &mut buf, sink) {
+                    Ok(n) => n,
+                    Err(e) => {
+                        let err = map_wasapi_error(&e);
+                        sink.error(err.clone());
+                        return Err(err);
+                    }
+                };
+                if delivered > 0 {
+                    idle_waits = 0;
+                    last_data = Instant::now();
+                    // Advance only by what was actually delivered.
+                    last_emit += Duration::from_nanos(delivered * 1_000_000_000 / rate);
+                    // Never let the reference run ahead of real time.
+                    last_emit = last_emit.min(Instant::now());
                 }
-                last_emit = Instant::now();
             }
             Err(WasapiError::EventTimeout) => {
                 // Loopback delivers no packets while nothing renders (ADR-015 point 8):
@@ -372,6 +398,17 @@ fn capture_loop(
                         sink.silence(frames.min(u64::from(u32::MAX)) as u32);
                         // Advance by exactly the emitted duration to avoid drift.
                         last_emit += Duration::from_nanos(frames * 1_000_000_000 / rate);
+                    }
+                } else {
+                    idle_waits = idle_waits.saturating_add(1);
+                    if last_data.elapsed() > MIC_DEAD_AFTER && idle_waits > MIC_BACKOFF_AFTER {
+                        let err = AudioError::Backend("capture event wait keeps failing".into());
+                        sink.error(err.clone());
+                        return Err(err);
+                    }
+                    if idle_waits > MIC_BACKOFF_AFTER {
+                        // Avoid a busy loop if the wait returns immediately.
+                        thread::sleep(Duration::from_millis(10));
                     }
                 }
             }
@@ -386,12 +423,14 @@ fn capture_loop(
 }
 
 /// Reads every packet currently available and forwards it to the sink.
+/// Returns the number of frames delivered (data or silence).
 fn drain(
     capture: &AudioCaptureClient,
     bytes_per_frame: usize,
     buf: &mut Vec<u8>,
     sink: &mut dyn CaptureSink,
-) -> WasapiRes<()> {
+) -> WasapiRes<u64> {
+    let mut delivered: u64 = 0;
     while let Some(frames) = capture.get_next_packet_size()? {
         if frames == 0 {
             break;
@@ -401,6 +440,10 @@ fn drain(
         if read == 0 {
             break;
         }
+        if info.flags.data_discontinuity {
+            sink.discontinuity();
+        }
+        delivered += u64::from(read);
         if info.flags.silent {
             sink.silence(read);
         } else {
@@ -413,7 +456,7 @@ fn drain(
             sink.data(&buf[..read as usize * bytes_per_frame], at_ns);
         }
     }
-    Ok(())
+    Ok(delivered)
 }
 
 /// Current QueryPerformanceCounter value in nanoseconds (same clock as WASAPI's
