@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
 import { HOTKEYS, type CaptureStatus } from "./types";
 import { AudioBar, AudioPanel } from "./AudioViews";
+import { TranscriptionPanel } from "./TranscriptionViews";
 import { useAudio } from "./useAudio";
 import { useOverlay } from "./useOverlay";
+import { useTranscription } from "./useTranscription";
 
 function CaptureBadge({ capture }: { capture: CaptureStatus }) {
   const [text, tone] = capture.active
@@ -38,6 +40,7 @@ function IconButton(props: { label: string; onClick(): void; children: string })
 export function Overlay({ bridge }: { bridge: OverlayBridge }) {
   const overlay = useOverlay(bridge);
   const audio = useAudio(bridge);
+  const transcription = useTranscription(bridge);
   const [commsMode, setCommsMode] = useState(false);
   const { status, setMode } = overlay;
   const expanded = status?.mode === "expanded";
@@ -96,7 +99,9 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
           <Panel title="Audio">
             <AudioPanel audio={audio} />
           </Panel>
-          <Panel title="Transcripción">Disponible en M3.</Panel>
+          <Panel title="Transcripción">
+            <TranscriptionPanel transcription={transcription} />
+          </Panel>
           <Panel title="Sugerencias">Disponible en M4.</Panel>
           <Panel title="Privacidad">
             <label className="flex items-center gap-2">
