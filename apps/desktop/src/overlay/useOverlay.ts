@@ -5,8 +5,6 @@ import type { AppInfo, OverlayMode, OverlayStatus } from "./types";
 export interface OverlayState {
   status: OverlayStatus | null;
   appInfo: AppInfo | null;
-  /** Local until the audio engine exists (M2). */
-  paused: boolean;
   /** Incremented on each manual request; the suggestion engine arrives in M4. */
   suggestionRequests: number;
   error: string | null;
@@ -17,7 +15,6 @@ export interface OverlayState {
 export function useOverlay(bridge: OverlayBridge): OverlayState {
   const [status, setStatus] = useState<OverlayStatus | null>(null);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
-  const [paused, setPaused] = useState(false);
   const [suggestionRequests, setSuggestionRequests] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +29,6 @@ export function useOverlay(bridge: OverlayBridge): OverlayState {
     bridge.onStatus(setStatus).then(keep, fail);
     bridge
       .onHotkey((action) => {
-        if (action === "togglePause") setPaused((p) => !p);
         if (action === "requestSuggestion") setSuggestionRequests((n) => n + 1);
       })
       .then(keep, fail);
@@ -54,5 +50,5 @@ export function useOverlay(bridge: OverlayBridge): OverlayState {
     [bridge, fail],
   );
 
-  return { status, appInfo, paused, suggestionRequests, error, setMode, setCaptureExclusion };
+  return { status, appInfo, suggestionRequests, error, setMode, setCaptureExclusion };
 }

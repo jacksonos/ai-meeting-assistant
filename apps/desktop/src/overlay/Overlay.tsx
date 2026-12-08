@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
 import { HOTKEYS, type CaptureStatus } from "./types";
+import { AudioBar, AudioPanel } from "./AudioViews";
+import { useAudio } from "./useAudio";
 import { useOverlay } from "./useOverlay";
 
 function CaptureBadge({ capture }: { capture: CaptureStatus }) {
@@ -35,7 +37,9 @@ function IconButton(props: { label: string; onClick(): void; children: string })
 
 export function Overlay({ bridge }: { bridge: OverlayBridge }) {
   const overlay = useOverlay(bridge);
-  const { status, paused, setMode } = overlay;
+  const audio = useAudio(bridge);
+  const [commsMode, setCommsMode] = useState(false);
+  const { status, setMode } = overlay;
   const expanded = status?.mode === "expanded";
 
   useEffect(() => {
@@ -58,12 +62,8 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
   return (
     <Shell>
       <header data-tauri-drag-region className="flex items-center gap-2 px-3 pt-2.5">
-        <span
-          aria-hidden
-          className={`size-2 shrink-0 rounded-full ${paused ? "bg-amber-400" : "bg-white/30"}`}
-        />
         <span data-tauri-drag-region className="flex-1 truncate text-xs text-white/80">
-          {paused ? "Audio en pausa" : "Audio: disponible en M2"}
+          AI Meeting Copilot
         </span>
         <CaptureBadge capture={status.capture} />
         <IconButton
@@ -76,6 +76,8 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
           ✕
         </IconButton>
       </header>
+
+      <AudioBar audio={audio} />
 
       <p data-tauri-drag-region className="truncate px-3 pt-2 pb-2.5 text-sm text-white">
         {overlay.suggestionRequests > 0
@@ -91,6 +93,9 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
 
       {expanded && (
         <section className="flex-1 space-y-3 overflow-y-auto border-t border-white/10 px-3 py-3 text-xs">
+          <Panel title="Audio">
+            <AudioPanel audio={audio} />
+          </Panel>
           <Panel title="Transcripción">Disponible en M3.</Panel>
           <Panel title="Sugerencias">Disponible en M4.</Panel>
           <Panel title="Privacidad">
@@ -106,6 +111,17 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
               Depende del método de captura: no garantiza invisibilidad total.
             </p>
             {status.capture.error && <p className="mt-1 text-amber-200">{status.capture.error}</p>}
+            <label className="mt-2 flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={commsMode}
+                onChange={(e) => {
+                  setCommsMode(e.target.checked);
+                  audio.setCommunicationsMode(e.target.checked);
+                }}
+              />
+              Procesamiento de voz de Windows (puede bajar el volumen de otras apps)
+            </label>
           </Panel>
           <Panel title="Atajos">
             <ul className="space-y-0.5">
