@@ -2,13 +2,17 @@
 
 use copilot_audio_core::engine::AudioStatus;
 use copilot_audio_core::{Channel, DeviceInfo, DeviceSelection};
-use copilot_contracts::TranscriptionLanguageMode;
+use copilot_contracts::{
+    ModelProfile, SuggestionDepth, SuggestionStyle, TranscriptionLanguageMode,
+};
 use copilot_transcription_core::TranscriptionStatus;
+use copilot_transcription_core::realtime_client::SuggestionPreferencesPayload;
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::audio::AudioController;
 use crate::overlay::{OverlayController, OverlayStatus};
+use crate::suggestions::SuggestionController;
 use crate::transcription::TranscriptionController;
 use crate::windows::OverlayMode;
 
@@ -121,6 +125,36 @@ pub fn set_transcription_config(
     vocabulary_prompt: String,
 ) -> Result<TranscriptionStatus, String> {
     transcription.set_config(language, vocabulary_prompt)
+}
+
+#[tauri::command(async)]
+pub fn request_suggestion(
+    suggestions: State<'_, SuggestionController>,
+    transcription: State<'_, TranscriptionController>,
+    session_id: Option<String>,
+    question: Option<String>,
+) -> Result<(), String> {
+    suggestions.request_suggestion(&transcription, session_id, question)
+}
+
+#[tauri::command(async)]
+pub fn cancel_suggestion(
+    suggestions: State<'_, SuggestionController>,
+    transcription: State<'_, TranscriptionController>,
+    session_id: Option<String>,
+) -> Result<(), String> {
+    suggestions.cancel_suggestion(&transcription, session_id)
+}
+
+#[tauri::command(async)]
+pub fn set_suggestion_preferences(
+    suggestions: State<'_, SuggestionController>,
+    style: SuggestionStyle,
+    depth: SuggestionDepth,
+    language: TranscriptionLanguageMode,
+    model_profile: ModelProfile,
+) -> Result<SuggestionPreferencesPayload, String> {
+    suggestions.set_preferences(style, depth, language, model_profile)
 }
 
 #[cfg(test)]

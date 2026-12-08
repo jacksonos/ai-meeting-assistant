@@ -1,23 +1,64 @@
-//! Async WebSocket client forwarding normalized `TranscriptSegment`s to the
-//! gateway's `/v1/realtime` endpoint (ADR-012, ADR-018).
+//! Bidirectional WebSocket + REST client for `/v1/realtime` and `/v1/suggestions`
+//! (ADR-012, ADR-018, ADR-019).
 //!
-//! Never blocks transcription or UI if the gateway is unreachable: segments are
-//! queued in a bounded channel and dropped if the buffer fills.
+//! Never blocks transcription or UI if the gateway is unreachable.
 
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use copilot_contracts::{CopilotEvent, TranscriptSegment, TranscriptStatus};
-use futures_util::SinkExt;
-use serde::Deserialize;
+use copilot_contracts::{
+    CopilotEvent, ModelProfile, Suggestion, SuggestionDepth, SuggestionStyle, TranscriptSegment,
+    TranscriptStatus, TranscriptionLanguageMode,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
+pub type EventCb = Box<dyn Fn(CopilotEvent) + Send + Sync>;
+
 #[derive(Debug, Deserialize)]
 struct AuthResponse {
     token: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestionRequestPayload {
+    pub session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub style: Option<SuggestionStyle>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth: Option<SuggestionDepth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<TranscriptionLanguageMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_profile: Option<ModelProfile>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestionPreferencesPayload {
+    pub style: SuggestionStyle,
+    pub depth: SuggestionDepth,
+    pub language: TranscriptionLanguageMode,
+    pub model_profile: ModelProfile,
+}
+
+impl Default for SuggestionPreferencesPayload {
+    fn default() -> Self {
+        Self {
+            style: SuggestionStyle::Technical,
+            depth: SuggestionDepth::Medium,
+            language: TranscriptionLanguageMode::Auto,
+            model_profile: ModelProfile::UltraFast,
+        }
+    }
 }
 
 fn to_ws_url(gateway_url: &str) -> String {
@@ -39,10 +80,15 @@ fn to_copilot_event(seg: TranscriptSegment) -> CopilotEvent {
     }
 }
 
-/// Non-blocking forwarder that sends `transcript.delta` / `transcript.final`
-/// events to the gateway over WebSocket.
+/// Non-blocking bidirectional client for `/v1/realtime` and `/v1/suggestions`.
 pub struct GatewayRealtimeClient {
+    gateway_url: String,
+    api_key: Option<String>,
+    http: reqwest::Client,
+    bearer: Arc<Mutex<Option<String>>>,
+    on_event: Arc<Mutex<Option<EventCb>>>,
     tx: mpsc::Sender<TranscriptSegment>,
+    rt: Option<tokio::runtime::Runtime>,
     shutdown_tx: Option<watch::Sender<bool>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -56,18 +102,28 @@ impl GatewayRealtimeClient {
         let gateway_url = gateway_url.into();
         let (tx, rx) = mpsc::channel::<TranscriptSegment>(128);
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let bearer = Arc::new(Mutex::new(auth_token));
+        let on_event: Arc<Mutex<Option<EventCb>>> = Arc::new(Mutex::new(None));
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("build realtime client runtime");
+
+        let url_bg = gateway_url.clone();
+        let key_bg = api_key.clone();
+        let bearer_bg = Arc::clone(&bearer);
+        let cb_bg = Arc::clone(&on_event);
+        let handle = rt.handle().clone();
 
         let thread = std::thread::Builder::new()
             .name("gateway-realtime-client".into())
             .spawn(move || {
-                let rt = tokio::runtime::Builder::new_current_thread()
-                    .enable_all()
-                    .build()
-                    .expect("build realtime forwarder runtime");
-                rt.block_on(run_forwarder(
-                    gateway_url,
-                    auth_token,
-                    api_key,
+                handle.block_on(run_forwarder(
+                    url_bg,
+                    bearer_bg,
+                    key_bg,
+                    cb_bg,
                     rx,
                     shutdown_rx,
                 ));
@@ -75,15 +131,136 @@ impl GatewayRealtimeClient {
             .expect("spawn gateway realtime client thread");
 
         Self {
+            gateway_url,
+            api_key,
+            http: reqwest::Client::new(),
+            bearer,
+            on_event,
             tx,
+            rt: Some(rt),
             shutdown_tx: Some(shutdown_tx),
             thread: Some(thread),
         }
     }
 
+    pub fn on_event(&self, cb: EventCb) {
+        *self.on_event.lock().unwrap_or_else(|e| e.into_inner()) = Some(cb);
+    }
+
     /// Queues a segment for forwarding. Never blocks; drops if full.
     pub fn send(&self, segment: TranscriptSegment) {
         let _ = self.tx.try_send(segment);
+    }
+
+    pub fn request_suggestion(
+        &self,
+        payload: SuggestionRequestPayload,
+    ) -> Result<Suggestion, String> {
+        let rt = self
+            .rt
+            .as_ref()
+            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        let url = format!("{}/v1/suggestions", self.gateway_url.trim_end_matches('/'));
+        rt.block_on(async {
+            let token = resolve_bearer(
+                &self.http,
+                &self.gateway_url,
+                &self.bearer,
+                self.api_key.as_deref(),
+            )
+            .await
+            .ok_or_else(|| "No se pudo autenticar con el gateway".to_string())?;
+
+            let resp = self
+                .http
+                .post(&url)
+                .bearer_auth(token)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|e| format!("Error al solicitar sugerencia: {e}"))?;
+
+            if !resp.status().is_success() {
+                return Err(format!("El gateway devolvió HTTP {}", resp.status()));
+            }
+            resp.json::<Suggestion>()
+                .await
+                .map_err(|e| format!("Respuesta inválida del gateway: {e}"))
+        })
+    }
+
+    pub fn cancel_suggestion(&self, session_id: &str) -> Result<(), String> {
+        let rt = self
+            .rt
+            .as_ref()
+            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        let url = format!(
+            "{}/v1/suggestions/{session_id}/cancel",
+            self.gateway_url.trim_end_matches('/')
+        );
+        rt.block_on(async {
+            let token = resolve_bearer(
+                &self.http,
+                &self.gateway_url,
+                &self.bearer,
+                self.api_key.as_deref(),
+            )
+            .await
+            .ok_or_else(|| "No se pudo autenticar con el gateway".to_string())?;
+
+            let resp = self
+                .http
+                .post(&url)
+                .bearer_auth(token)
+                .send()
+                .await
+                .map_err(|e| format!("Error al cancelar sugerencia: {e}"))?;
+
+            if !resp.status().is_success() {
+                return Err(format!("El gateway devolvió HTTP {}", resp.status()));
+            }
+            Ok(())
+        })
+    }
+
+    pub fn set_preferences(
+        &self,
+        prefs: &SuggestionPreferencesPayload,
+    ) -> Result<SuggestionPreferencesPayload, String> {
+        let rt = self
+            .rt
+            .as_ref()
+            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        let url = format!(
+            "{}/v1/suggestions/preferences",
+            self.gateway_url.trim_end_matches('/')
+        );
+        rt.block_on(async {
+            let token = resolve_bearer(
+                &self.http,
+                &self.gateway_url,
+                &self.bearer,
+                self.api_key.as_deref(),
+            )
+            .await
+            .ok_or_else(|| "No se pudo autenticar con el gateway".to_string())?;
+
+            let resp = self
+                .http
+                .put(&url)
+                .bearer_auth(token)
+                .json(prefs)
+                .send()
+                .await
+                .map_err(|e| format!("Error al guardar preferencias: {e}"))?;
+
+            if !resp.status().is_success() {
+                return Err(format!("El gateway devolvió HTTP {}", resp.status()));
+            }
+            resp.json::<SuggestionPreferencesPayload>()
+                .await
+                .map_err(|e| format!("Respuesta inválida del gateway: {e}"))
+        })
     }
 
     pub fn shutdown(&mut self) {
@@ -92,6 +269,13 @@ impl GatewayRealtimeClient {
         }
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+        }
+        if let Some(rt) = self.rt.take() {
+            if tokio::runtime::Handle::try_current().is_ok() {
+                rt.shutdown_background();
+            } else {
+                drop(rt);
+            }
         }
     }
 }
@@ -105,10 +289,15 @@ impl Drop for GatewayRealtimeClient {
 async fn resolve_bearer(
     http: &reqwest::Client,
     gateway_url: &str,
-    cached: &mut Option<String>,
+    bearer_slot: &Arc<Mutex<Option<String>>>,
     api_key: Option<&str>,
 ) -> Option<String> {
-    if let Some(tok) = cached.as_ref().filter(|t| !t.is_empty()) {
+    if let Some(tok) = bearer_slot
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|t| !t.is_empty())
+    {
         return Some(tok.clone());
     }
     let url = format!("{}/v1/auth/token", gateway_url.trim_end_matches('/'));
@@ -123,14 +312,15 @@ async fn resolve_bearer(
         return None;
     }
     let parsed: AuthResponse = resp.json().await.ok()?;
-    *cached = Some(parsed.token.clone());
+    *bearer_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(parsed.token.clone());
     Some(parsed.token)
 }
 
 async fn run_forwarder(
     gateway_url: String,
-    mut cached_token: Option<String>,
+    bearer_slot: Arc<Mutex<Option<String>>>,
     api_key: Option<String>,
+    on_event: Arc<Mutex<Option<EventCb>>>,
     mut rx: mpsc::Receiver<TranscriptSegment>,
     mut shutdown_rx: watch::Receiver<bool>,
 ) {
@@ -150,7 +340,7 @@ async fn run_forwarder(
         };
 
         let Some(token) =
-            resolve_bearer(&http, &gateway_url, &mut cached_token, api_key.as_deref()).await
+            resolve_bearer(&http, &gateway_url, &bearer_slot, api_key.as_deref()).await
         else {
             tokio::select! {
                 _ = shutdown_rx.changed() => break,
@@ -166,39 +356,52 @@ async fn run_forwarder(
         };
         req.headers_mut().insert("Authorization", auth_val);
 
-        let Ok((mut ws, _)) = connect_async(req).await else {
-            cached_token = None;
+        let Ok((ws, _)) = connect_async(req).await else {
+            *bearer_slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
             tokio::select! {
                 _ = shutdown_rx.changed() => break,
                 _ = tokio::time::sleep(Duration::from_millis(500)) => continue,
             }
         };
 
+        let (mut write, mut read) = ws.split();
         let mut pending = Some(first_seg);
+
         loop {
-            let seg = match pending.take() {
-                Some(s) => s,
-                None => tokio::select! {
-                    _ = shutdown_rx.changed() => {
-                        let _ = ws.close(None).await;
+            if let Some(seg) = pending.take() {
+                if let Ok(json) = serde_json::to_string(&to_copilot_event(seg))
+                    && write.send(Message::Text(json.into())).await.is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+
+            tokio::select! {
+                _ = shutdown_rx.changed() => {
+                    let _ = write.close().await;
+                    return;
+                }
+                next = rx.recv() => match next {
+                    Some(seg) => {
+                        pending = Some(seg);
+                    }
+                    None => {
+                        let _ = write.close().await;
                         return;
                     }
-                    next = rx.recv() => match next {
-                        Some(s) => s,
-                        None => {
-                            let _ = ws.close(None).await;
-                            return;
+                },
+                incoming = read.next() => match incoming {
+                    Some(Ok(Message::Text(txt))) => {
+                        if let Ok(ev) = serde_json::from_str::<CopilotEvent>(&txt)
+                            && let Some(cb) = on_event.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+                        {
+                            cb(ev);
                         }
                     }
-                },
-            };
-
-            let json = match serde_json::to_string(&to_copilot_event(seg)) {
-                Ok(j) => j,
-                Err(_) => continue,
-            };
-            if ws.send(Message::Text(json.into())).await.is_err() {
-                break;
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                    Some(Ok(_)) => {}
+                }
             }
         }
     }
@@ -208,7 +411,6 @@ async fn run_forwarder(
 mod tests {
     use super::*;
     use copilot_contracts::TranscriptSource;
-    use futures_util::StreamExt;
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_hdr_async;
     use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
@@ -226,7 +428,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forwards_delta_and_final_events_with_bearer_auth() {
+    async fn forwards_transcripts_and_receives_suggestion_events() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
 
@@ -245,7 +447,7 @@ mod tests {
             .unwrap();
             assert!(auth_ok);
 
-            let (_write, mut read) = ws.split();
+            let (mut write, mut read) = ws.split();
             let mut events = Vec::new();
             for _ in 0..2 {
                 if let Some(Ok(Message::Text(txt))) = read.next().await {
@@ -253,11 +455,38 @@ mod tests {
                     events.push(ev);
                 }
             }
+
+            let suggestion_ev = serde_json::json!({
+                "type": "suggestion.completed",
+                "payload": {
+                    "id": "sug-1",
+                    "sessionId": "sess-1",
+                    "questionId": "q-1",
+                    "style": "technical",
+                    "depth": "medium",
+                    "modelId": "openai:gpt-4o",
+                    "status": "completed",
+                    "alternatives": [
+                        { "rank": 1, "label": "Opción 1", "text": "Respuesta 1" }
+                    ],
+                    "timestamp": 200
+                }
+            });
+            write
+                .send(Message::Text(suggestion_ev.to_string().into()))
+                .await
+                .unwrap();
             events
         });
 
         let mut client =
             GatewayRealtimeClient::new(format!("http://{addr}"), Some("tok-rt-1".into()), None);
+
+        let inbound = Arc::new(Mutex::new(Vec::<CopilotEvent>::new()));
+        let inbound_cb = Arc::clone(&inbound);
+        client.on_event(Box::new(move |ev| {
+            inbound_cb.lock().unwrap().push(ev);
+        }));
 
         client.send(TranscriptSegment {
             id: "system:1".try_into().unwrap(),
@@ -282,6 +511,18 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert!(matches!(events[0], CopilotEvent::TranscriptDelta(_)));
         assert!(matches!(events[1], CopilotEvent::TranscriptFinal(_)));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < deadline {
+            if !inbound.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(matches!(
+            inbound.lock().unwrap().first(),
+            Some(CopilotEvent::SuggestionCompleted(_))
+        ));
 
         client.shutdown();
     }

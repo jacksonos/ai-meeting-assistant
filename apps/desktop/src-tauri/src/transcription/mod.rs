@@ -153,6 +153,10 @@ impl TranscriptionController {
         Ok(engine.status())
     }
 
+    pub fn realtime_client(&self) -> Option<Arc<GatewayRealtimeClient>> {
+        lock(&self.realtime).clone()
+    }
+
     pub fn shutdown(&self) {
         let engine = lock(&self.engine).take();
         drop(engine);
