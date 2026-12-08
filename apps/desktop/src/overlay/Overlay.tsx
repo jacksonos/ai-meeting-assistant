@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
 import { HOTKEYS, type CaptureStatus } from "./types";
 import { AudioBar, AudioPanel } from "./AudioViews";
+import { ReleasePanel } from "./ReleaseViews";
 import { CompactSuggestionBar, SuggestionPanel } from "./SuggestionViews";
 import { TranscriptionPanel } from "./TranscriptionViews";
 import { useAudio } from "./useAudio";
@@ -131,6 +132,9 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
               />
               Procesamiento de voz de Windows (puede bajar el volumen de otras apps)
             </label>
+          </Panel>
+          <Panel title="Historial y sistema">
+            <ReleasePanel bridge={bridge} />
           </Panel>
           <Panel title="Atajos">
             <ul className="space-y-0.5">

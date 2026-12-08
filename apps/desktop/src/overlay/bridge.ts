@@ -2,19 +2,23 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  AppSettings,
   AudioChannel,
   AudioLevels,
   AudioStatus,
   CopilotEvent,
   DeviceInfo,
   DeviceSelection,
+  HistorySessionSummary,
   HotkeyAction,
+  ModelsResponse,
   OverlayMode,
   OverlayStatus,
   SuggestionPreferences,
   TranscriptSegment,
   TranscriptionConfigUpdate,
   TranscriptionStatus,
+  UpdateStatus,
 } from "./types";
 
 type Unlisten = () => void;
@@ -45,6 +49,13 @@ export interface OverlayBridge {
   cancelSuggestion(sessionId?: string): Promise<void>;
   setSuggestionPreferences(prefs: SuggestionPreferences): Promise<SuggestionPreferences>;
   onSuggestionEvent(handler: (event: CopilotEvent) => void): Promise<Unlisten>;
+  getAppSettings(): Promise<AppSettings>;
+  setHistoryEnabled(enabled: boolean): Promise<AppSettings>;
+  listHistorySessions(): Promise<HistorySessionSummary[]>;
+  deleteHistorySession(sessionId: string): Promise<boolean>;
+  clearHistory(): Promise<void>;
+  listModels(): Promise<ModelsResponse>;
+  checkForUpdates(): Promise<UpdateStatus>;
 }
 
 export const tauriBridge: OverlayBridge = {
@@ -93,4 +104,11 @@ export const tauriBridge: OverlayBridge = {
     }),
   onSuggestionEvent: (handler) =>
     listen<CopilotEvent>("suggestion://event", (e) => handler(e.payload)),
+  getAppSettings: () => invoke<AppSettings>("get_app_settings"),
+  setHistoryEnabled: (enabled) => invoke<AppSettings>("set_history_enabled", { enabled }),
+  listHistorySessions: () => invoke<HistorySessionSummary[]>("list_history_sessions"),
+  deleteHistorySession: (sessionId) => invoke<boolean>("delete_history_session", { sessionId }),
+  clearHistory: () => invoke<void>("clear_history"),
+  listModels: () => invoke<ModelsResponse>("list_models"),
+  checkForUpdates: () => invoke<UpdateStatus>("check_for_updates"),
 };
