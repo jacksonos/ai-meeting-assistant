@@ -58,18 +58,39 @@ mod tests {
         let res: TranscriptionTokenResponse =
             serde_json::from_value(res_json.clone()).expect("valid token response");
         assert_eq!(serde_json::to_value(&res).unwrap(), res_json);
+
+        let gemini_res_json = serde_json::json!({
+            "provider": "gemini",
+            "token": "auth_tokens/test_123",
+            "expiresAt": 1_700_000_600_000_u64,
+            "endpoint": "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+            "model": "gemini-4-live",
+            "sampleRate": 24000
+        });
+        let gemini_res: TranscriptionTokenResponse =
+            serde_json::from_value(gemini_res_json.clone()).expect("valid gemini token response");
+        assert_eq!(serde_json::to_value(&gemini_res).unwrap(), gemini_res_json);
     }
 
     #[test]
     fn gateway_models_session_and_usage_round_trip() {
         let models_json = serde_json::json!({
-            "models": [{
-                "id": "anthropic:claude-sonnet-4-5",
-                "provider": "anthropic",
-                "model": "claude-sonnet-4-5",
-                "profile": "balanced",
-                "available": true
-            }]
+            "models": [
+                {
+                    "id": "anthropic:claude-sonnet-4-5",
+                    "provider": "anthropic",
+                    "model": "claude-sonnet-4-5",
+                    "profile": "balanced",
+                    "available": true
+                },
+                {
+                    "id": "gemini:gemini-3.8-flash",
+                    "provider": "gemini",
+                    "model": "gemini-3.8-flash",
+                    "profile": "ultra_fast",
+                    "available": true
+                }
+            ]
         });
         let models: ModelsResponse =
             serde_json::from_value(models_json.clone()).expect("valid models response");

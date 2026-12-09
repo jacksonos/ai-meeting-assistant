@@ -69,8 +69,18 @@ describe("contracts schema", () => {
       model: "gpt-4o-transcribe",
       sampleRate: 24000,
     };
+    const geminiRes: TranscriptionTokenResponse = {
+      provider: "gemini",
+      token: "auth_tokens/abc123",
+      expiresAt: 1_700_000_600_000,
+      endpoint:
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+      model: "gemini-4-live",
+      sampleRate: 24000,
+    };
     expect(validateTokenReq(req)).toBe(true);
     expect(validateTokenRes(res)).toBe(true);
+    expect(validateTokenRes(geminiRes)).toBe(true);
     expect(validateTokenReq({ sessionId: "", channel: "system" })).toBe(false);
     expect(validateTokenReq({ sessionId: "s", channel: "system", language: "fr" })).toBe(false);
   });
@@ -82,6 +92,13 @@ describe("contracts schema", () => {
           id: "openai:gpt-4o-mini",
           provider: "openai",
           model: "gpt-4o-mini",
+          profile: "ultra_fast",
+          available: true,
+        },
+        {
+          id: "gemini:gemini-3.8-flash",
+          provider: "gemini",
+          model: "gemini-3.8-flash",
           profile: "ultra_fast",
           available: true,
         },

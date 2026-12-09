@@ -44,6 +44,9 @@ export class LlmRouter {
       { provider: "anthropic", model: config.anthropicModelUltraFast, profile: "ultra_fast" },
       { provider: "anthropic", model: config.anthropicModelBalanced, profile: "balanced" },
       { provider: "anthropic", model: config.anthropicModelAdvanced, profile: "advanced" },
+      { provider: "gemini", model: config.geminiModelUltraFast, profile: "ultra_fast" },
+      { provider: "gemini", model: config.geminiModelBalanced, profile: "balanced" },
+      { provider: "gemini", model: config.geminiModelAdvanced, profile: "advanced" },
     ];
     if (this.providers.has("fake")) {
       this.routes.push({ provider: "fake", model: "fake-model", profile: "ultra_fast" });

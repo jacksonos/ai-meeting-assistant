@@ -33,7 +33,7 @@ export type ModelProfile = "ultra_fast" | "balanced" | "advanced" | "custom";
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "LlmProviderId".
  */
-export type LlmProviderId = "openai" | "anthropic" | "fake";
+export type LlmProviderId = "openai" | "anthropic" | "gemini" | "fake";
 /**
  * This interface was referenced by `Contracts`'s JSON-Schema
  * via the `definition` "SessionStatus".

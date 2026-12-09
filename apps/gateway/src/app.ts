@@ -24,9 +24,11 @@ import { registerUsageRoutes } from "./modules/usage/routes.ts";
 import { UsageService } from "./modules/usage/service.ts";
 import { AnthropicLlmProvider } from "./providers/llm/anthropic/anthropic-llm-provider.ts";
 import { FakeLlmProvider } from "./providers/llm/fake/fake-llm-provider.ts";
+import { GeminiLlmProvider } from "./providers/llm/gemini/gemini-llm-provider.ts";
 import type { LLMProvider } from "./providers/llm/llm.interface.ts";
 import { OpenAiLlmProvider } from "./providers/llm/openai/openai-llm-provider.ts";
 import { FakeTranscriptionProvider } from "./providers/transcription/fake/fake-transcription-provider.ts";
+import { GeminiTranscriptionProvider } from "./providers/transcription/gemini/gemini-transcription-provider.ts";
 import { OpenAiTranscriptionProvider } from "./providers/transcription/openai/openai-transcription-provider.ts";
 import type { TranscriptionTokenProvider } from "./providers/transcription/provider.interface.ts";
 
@@ -56,6 +58,16 @@ function createDefaultTranscriptionProvider(
       ttlSeconds: config.transcriptionTokenTtlSeconds,
     });
   }
+  if (config.transcriptionProvider === "gemini") {
+    return new GeminiTranscriptionProvider({
+      apiKey: credentials.get("gemini"),
+      baseUrl: config.geminiBaseUrl,
+      apiVersion: config.geminiApiVersion,
+      realtimeUrl: config.geminiRealtimeUrl,
+      model: config.geminiTranscriptionModel,
+      ttlSeconds: config.transcriptionTokenTtlSeconds,
+    });
+  }
   return new OpenAiTranscriptionProvider({
     apiKey: credentials.get("openai"),
     baseUrl: config.openaiBaseUrl,
@@ -77,6 +89,11 @@ function createDefaultLlmProviders(
     new AnthropicLlmProvider({
       apiKey: credentials.get("anthropic"),
       baseUrl: config.anthropicBaseUrl,
+    }),
+    new GeminiLlmProvider({
+      apiKey: credentials.get("gemini"),
+      baseUrl: config.geminiBaseUrl,
+      apiVersion: config.geminiApiVersion,
     }),
   ];
   if (config.llmDefaultProvider === "fake") {
@@ -119,6 +136,7 @@ export function buildApp(options: BuildAppOptions = {}): FastifyInstance {
   const credentials = new EnvCredentialStore({
     openai: config.openaiApiKey,
     anthropic: config.anthropicApiKey,
+    gemini: config.geminiApiKey,
     gatewayApiKey: config.authApiKey,
   });
 

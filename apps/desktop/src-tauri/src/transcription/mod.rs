@@ -5,10 +5,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use copilot_audio_core::Channel;
 use copilot_contracts::{TranscriptSegment, TranscriptionLanguageMode};
 use copilot_transcription_core::gateway_client::GatewayTokenClient;
-use copilot_transcription_core::openai::OpenAiRealtimeAdapter;
 use copilot_transcription_core::provider::{AsrAdapter, TokenClient};
 use copilot_transcription_core::realtime_client::GatewayRealtimeClient;
-use copilot_transcription_core::{TranscriptionConfig, TranscriptionEngine, TranscriptionStatus};
+use copilot_transcription_core::{
+    MultiProviderAsrAdapter, TranscriptionConfig, TranscriptionEngine, TranscriptionStatus,
+};
 use tauri::{AppHandle, Emitter};
 
 use crate::audio::AudioController;
@@ -20,7 +21,7 @@ const NOT_INITIALIZED: &str = "El motor de transcripción no está inicializado"
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BackendKind {
-    OpenAi,
+    Gateway,
     #[cfg(feature = "synthetic-audio")]
     Synthetic,
 }
@@ -31,7 +32,7 @@ fn select_backend(env: Option<&str>, gateway_url_set: bool, debug: bool) -> Back
     if (debug && env == Some("synthetic")) || (!cfg!(windows) && !gateway_url_set) {
         return BackendKind::Synthetic;
     }
-    BackendKind::OpenAi
+    BackendKind::Gateway
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -73,13 +74,13 @@ impl TranscriptionController {
         };
 
         let (token_client, adapter): (Arc<dyn TokenClient>, Arc<dyn AsrAdapter>) = match kind {
-            BackendKind::OpenAi => (
+            BackendKind::Gateway => (
                 Arc::new(GatewayTokenClient::new(
                     config.gateway_url.clone(),
                     config.auth_token.clone(),
                     config.api_key.clone(),
                 )),
-                Arc::new(OpenAiRealtimeAdapter::new()),
+                Arc::new(MultiProviderAsrAdapter::new()),
             ),
             #[cfg(feature = "synthetic-audio")]
             BackendKind::Synthetic => (
@@ -89,7 +90,7 @@ impl TranscriptionController {
         };
 
         let realtime_client = match kind {
-            BackendKind::OpenAi => Some(Arc::new(GatewayRealtimeClient::new(
+            BackendKind::Gateway => Some(Arc::new(GatewayRealtimeClient::new(
                 config.gateway_url.clone(),
                 config.auth_token.clone(),
                 config.api_key.clone(),
@@ -170,10 +171,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_defaults_to_openai_when_env_unset() {
+    fn windows_defaults_to_gateway_when_env_unset() {
         if cfg!(windows) {
-            assert_eq!(select_backend(None, false, true), BackendKind::OpenAi);
-            assert_eq!(select_backend(None, true, false), BackendKind::OpenAi);
+            assert_eq!(select_backend(None, false, true), BackendKind::Gateway);
+            assert_eq!(select_backend(None, true, false), BackendKind::Gateway);
         }
     }
 

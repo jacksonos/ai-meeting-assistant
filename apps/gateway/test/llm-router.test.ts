@@ -12,7 +12,7 @@ class StubProvider implements LLMProvider {
   readonly isConfigured;
   private readonly events: LLMEvent[];
 
-  constructor(id: "openai" | "anthropic", isConfigured: boolean, events: LLMEvent[]) {
+  constructor(id: "openai" | "anthropic" | "gemini", isConfigured: boolean, events: LLMEvent[]) {
     this.id = id;
     this.isConfigured = isConfigured;
     this.events = events;
@@ -32,15 +32,18 @@ describe("EnvCredentialStore", () => {
     const store = new EnvCredentialStore({
       openai: "sk-secret-openai",
       anthropic: undefined,
+      gemini: "gem-secret",
       gatewayApiKey: "gw-secret",
     });
-    expect(store.configuredProviders()).toEqual({ openai: true, anthropic: false });
+    expect(store.configuredProviders()).toEqual({ openai: true, anthropic: false, gemini: true });
     const serialized = JSON.stringify(store);
     expect(serialized).not.toContain("sk-secret-openai");
+    expect(serialized).not.toContain("gem-secret");
     expect(serialized).not.toContain("gw-secret");
     expect(JSON.parse(serialized)).toEqual({
       openai: true,
       anthropic: false,
+      gemini: true,
       gatewayApiKey: true,
     });
   });
@@ -102,6 +105,7 @@ describe("LlmRouter", () => {
         authSecret: "sec",
         openaiApiKey: "sk-openai",
         anthropicApiKey: undefined,
+        geminiApiKey: "gem-key",
       },
     });
     apps.push(app);
@@ -120,5 +124,33 @@ describe("LlmRouter", () => {
     };
     expect(body.models.some((m) => m.provider === "openai" && m.available)).toBe(true);
     expect(body.models.some((m) => m.provider === "anthropic" && !m.available)).toBe(true);
+    expect(body.models.some((m) => m.provider === "gemini" && m.available)).toBe(true);
+  });
+
+  it("prefers Gemini when LLM_DEFAULT_PROVIDER=gemini", async () => {
+    const config = loadConfig({ LLM_DEFAULT_PROVIDER: "gemini" });
+    const gemini = new StubProvider("gemini", true, [
+      { type: "delta", text: "Desde Gemini" },
+      {
+        type: "completed",
+        text: "Desde Gemini",
+        usage: { inputTokens: 10, outputTokens: 5 },
+        ttftMs: 12,
+        totalMs: 25,
+      },
+    ]);
+    const openai = new StubProvider("openai", true, [{ type: "delta", text: "Desde OpenAI" }]);
+
+    const router = new LlmRouter([openai, gemini], config);
+    const out: LLMEvent[] = [];
+    for await (const ev of router.generate({
+      requestId: "req-gem",
+      subject: "user-gem",
+      profile: "ultra_fast",
+      messages: [{ role: "user", content: "Hola" }],
+    })) {
+      out.push(ev);
+    }
+    expect(out[0]).toEqual({ type: "delta", text: "Desde Gemini" });
   });
 });
