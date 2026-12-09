@@ -29,6 +29,7 @@ status: reference
 | [ADR-019](ADR-019-suggestion-and-context-engine.md) | Diseño del Context Engine y Suggestion Engine (detección heurística, 3 alternativas)  | **accepted** |
 | [ADR-020](ADR-020-storage-updates-and-release.md)   | Persistencia local SQLite, comprobación de actualizaciones y empaquetado Windows      | **accepted** |
 | [ADR-021](ADR-021-gemini-provider-support.md)       | Soporte para Google Gemini (Live API `gemini-4-live` + LLM SSE, modifica 017, 018)    | **accepted** |
+| [ADR-022](ADR-022-gemini-live-full-duplex-mode.md)  | Modo opcional Gemini Live completo (respuesta del modelo en Live, texto en overlay, amplía 021) | **accepted** |
 
 ## Plantilla
 
