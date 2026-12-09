@@ -61,6 +61,20 @@ impl Default for SuggestionPreferencesPayload {
     }
 }
 
+/// Runs `fut` to completion on the client's private runtime.
+///
+/// Tauri `async` commands call the blocking client methods from a Tokio worker
+/// thread; a plain `Runtime::block_on` there panics ("Cannot start a runtime
+/// from within a runtime"). `block_in_place` hands the worker's tasks off first.
+fn run_blocking<F: std::future::Future>(rt: &tokio::runtime::Runtime, fut: F) -> F::Output {
+    match tokio::runtime::Handle::try_current() {
+        Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(|| rt.block_on(fut))
+        }
+        _ => rt.block_on(fut),
+    }
+}
+
 fn to_ws_url(gateway_url: &str) -> String {
     let trimmed = gateway_url.trim_end_matches('/');
     let ws_base = if let Some(rest) = trimmed.strip_prefix("https://") {
@@ -161,7 +175,7 @@ impl GatewayRealtimeClient {
             .as_ref()
             .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         let url = format!("{}/v1/suggestions", self.gateway_url.trim_end_matches('/'));
-        rt.block_on(async {
+        run_blocking(rt, async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -198,7 +212,7 @@ impl GatewayRealtimeClient {
             "{}/v1/suggestions/{session_id}/cancel",
             self.gateway_url.trim_end_matches('/')
         );
-        rt.block_on(async {
+        run_blocking(rt, async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -235,7 +249,7 @@ impl GatewayRealtimeClient {
             "{}/v1/suggestions/preferences",
             self.gateway_url.trim_end_matches('/')
         );
-        rt.block_on(async {
+        run_blocking(rt, async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -269,7 +283,7 @@ impl GatewayRealtimeClient {
             .as_ref()
             .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         let url = format!("{}/v1/models", self.gateway_url.trim_end_matches('/'));
-        rt.block_on(async {
+        run_blocking(rt, async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -310,7 +324,7 @@ impl GatewayRealtimeClient {
             url: Option<String>,
             notes: Option<String>,
         }
-        rt.block_on(async {
+        run_blocking(rt, async {
             let resp = self
                 .http
                 .get(manifest_url)
@@ -592,6 +606,16 @@ mod tests {
             Some(CopilotEvent::SuggestionCompleted(_))
         ));
 
+        client.shutdown();
+    }
+
+    /// Regression: Tauri `async` commands call the blocking methods from inside a
+    /// multi-thread Tokio runtime, which used to panic with a nested `block_on`.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn blocking_methods_do_not_panic_inside_a_runtime() {
+        let mut client = GatewayRealtimeClient::new("http://127.0.0.1:1", None, None);
+        // Unreachable gateway: must return an error, not panic.
+        assert!(client.list_models().is_err());
         client.shutdown();
     }
 }
