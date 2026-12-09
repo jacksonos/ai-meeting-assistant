@@ -36,6 +36,12 @@ pub enum AsrRawEvent {
     },
     SpeechStarted,
     SpeechStopped,
+    /// Model answer text (full-duplex mode). `done` marks the end of the answer
+    /// (`text` is then empty). Model audio is never surfaced.
+    ModelText {
+        text: String,
+        done: bool,
+    },
     Error {
         code: String,
         message: String,

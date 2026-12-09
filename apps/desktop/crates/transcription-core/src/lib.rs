@@ -15,7 +15,7 @@ pub mod realtime_client;
 pub mod testing;
 
 pub use config::TranscriptionConfig;
-pub use engine::TranscriptionEngine;
+pub use engine::{ModelAnswer, TranscriptionEngine};
 
 use copilot_contracts::TranscriptionTokenResponse;
 use gemini::GeminiLiveAdapter;
@@ -32,6 +32,12 @@ pub struct MultiProviderAsrAdapter {
 impl MultiProviderAsrAdapter {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Enables Gemini Live full-duplex mode (model answers). Off by default.
+    pub fn with_live_answers(mut self, live_answers: bool) -> Self {
+        self.gemini = self.gemini.with_live_answers(live_answers);
+        self
     }
 }
 

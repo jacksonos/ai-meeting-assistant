@@ -21,11 +21,67 @@ type WsStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Connects directly to Gemini Live API using an ephemeral `auth_tokens/...` token.
 #[derive(Debug, Default)]
-pub struct GeminiLiveAdapter;
+pub struct GeminiLiveAdapter {
+    live_answers: bool,
+}
 
 impl GeminiLiveAdapter {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    /// Enables full-duplex mode: the model also produces suggested replies, surfaced as
+    /// [`AsrRawEvent::ModelText`]. Model audio is never stored or forwarded.
+    pub fn with_live_answers(mut self, live_answers: bool) -> Self {
+        self.live_answers = live_answers;
+        self
+    }
+}
+
+/// Response modalities requested in full-duplex mode.
+// TEXT-only output support of the Live model is unverified; switch to ["TEXT"] if confirmed.
+const LIVE_ANSWER_MODALITIES: [&str; 1] = ["AUDIO"];
+
+fn build_live_answer_instruction(config: &StreamConfig) -> String {
+    let mut text = String::from(
+        "You are a discreet meeting assistant listening to a conversation. When the other party asks the user a question, answer with ONE short suggested reply the user can say out loud, in the language of the question (Spanish or English). Otherwise output nothing.",
+    );
+    append_language_and_vocab(&mut text, config);
+    text
+}
+
+fn build_setup_message(
+    model_path: &str,
+    config: &StreamConfig,
+    live_answers: bool,
+) -> serde_json::Value {
+    if live_answers {
+        serde_json::json!({
+            "setup": {
+                "model": model_path,
+                "generationConfig": {
+                    "responseModalities": LIVE_ANSWER_MODALITIES,
+                },
+                "systemInstruction": {
+                    "parts": [{ "text": build_live_answer_instruction(config) }]
+                },
+                "inputAudioTranscription": {},
+                "outputAudioTranscription": {},
+            }
+        })
+    } else {
+        serde_json::json!({
+            "setup": {
+                "model": model_path,
+                "generationConfig": {
+                    "responseModalities": ["AUDIO"],
+                },
+                "systemInstruction": {
+                    "parts": [{ "text": build_system_instruction(config) }]
+                },
+                "inputAudioTranscription": {},
+            }
+        })
     }
 }
 
@@ -33,6 +89,11 @@ fn build_system_instruction(config: &StreamConfig) -> String {
     let mut text = String::from(
         "You are a passive meeting transcription listener. Do not speak or generate conversational replies; focus on accurate speech transcription.",
     );
+    append_language_and_vocab(&mut text, config);
+    text
+}
+
+fn append_language_and_vocab(text: &mut String, config: &StreamConfig) {
     match config.language {
         TranscriptionLanguageMode::Es => {
             text.push_str(" Primary spoken language is Spanish (es).");
@@ -49,7 +110,6 @@ fn build_system_instruction(config: &StreamConfig) -> String {
         text.push_str(" Technical vocabulary: ");
         text.push_str(vocab);
     }
-    text
 }
 
 fn build_ws_url(endpoint: &str, token: &str) -> String {
@@ -80,18 +140,7 @@ impl AsrAdapter for GeminiLiveAdapter {
                 format!("models/{}", token.model.as_str())
             };
 
-            let setup = serde_json::json!({
-                "setup": {
-                    "model": model_path,
-                    "generationConfig": {
-                        "responseModalities": ["AUDIO"],
-                    },
-                    "systemInstruction": {
-                        "parts": [{ "text": build_system_instruction(config) }]
-                    },
-                    "inputAudioTranscription": {},
-                }
-            });
+            let setup = build_setup_message(&model_path, config, self.live_answers);
 
             write
                 .send(Message::Text(setup.to_string().into()))
@@ -103,7 +152,7 @@ impl AsrAdapter for GeminiLiveAdapter {
                     write,
                     sample_rate: config.sample_rate,
                 }),
-                events: Box::new(GeminiEventStream::new(read)),
+                events: Box::new(GeminiEventStream::new(read, self.live_answers)),
             })
         })
     }
@@ -170,6 +219,17 @@ struct GeminiServerEnvelope {
 }
 
 #[derive(Debug, Deserialize)]
+struct GeminiModelTurn {
+    parts: Option<Vec<GeminiPart>>,
+}
+
+/// Only `text` is read; `inlineData` (model audio) is intentionally not deserialized.
+#[derive(Debug, Deserialize)]
+struct GeminiPart {
+    text: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 struct GeminiErrorPayload {
     code: Option<i64>,
     message: Option<String>,
@@ -181,6 +241,8 @@ struct GeminiErrorPayload {
 struct GeminiServerContent {
     input_transcription: Option<GeminiTranscriptionChunk>,
     interim_input_transcription: Option<GeminiTranscriptionChunk>,
+    model_turn: Option<GeminiModelTurn>,
+    output_transcription: Option<GeminiTranscriptionChunk>,
     turn_complete: Option<bool>,
     generation_complete: Option<bool>,
     interrupted: Option<bool>,
@@ -194,23 +256,49 @@ struct GeminiTranscriptionChunk {
 
 struct GeminiEventStream {
     read: SplitStream<WsStream>,
+    parser: GeminiParser,
+}
+
+impl GeminiEventStream {
+    fn new(read: SplitStream<WsStream>, live_answers: bool) -> Self {
+        Self {
+            read,
+            parser: GeminiParser::new(live_answers),
+        }
+    }
+}
+
+/// Stateful server-message parser (separate from the socket so it is unit-testable).
+struct GeminiParser {
     pending: VecDeque<AsrRawEvent>,
     turn_seq: u64,
     confirmed_text: String,
     emitted_text: String,
     closing: bool,
+    live_answers: bool,
+    answer_open: bool,
 }
 
-impl GeminiEventStream {
-    fn new(read: SplitStream<WsStream>) -> Self {
+impl GeminiParser {
+    fn new(live_answers: bool) -> Self {
         Self {
-            read,
             pending: VecDeque::new(),
             turn_seq: 1,
             confirmed_text: String::new(),
             emitted_text: String::new(),
             closing: false,
+            live_answers,
+            answer_open: false,
         }
+    }
+
+    fn push_model_text(&mut self, text: String) {
+        if text.is_empty() {
+            return;
+        }
+        self.answer_open = true;
+        self.pending
+            .push_back(AsrRawEvent::ModelText { text, done: false });
     }
 
     fn current_item_id(&self) -> String {
@@ -274,6 +362,21 @@ impl GeminiEventStream {
             return Ok(());
         };
 
+        if self.live_answers {
+            if let Some(turn) = sc.model_turn {
+                for part in turn.parts.unwrap_or_default() {
+                    if let Some(t) = part.text {
+                        self.push_model_text(t);
+                    }
+                }
+            }
+            if let Some(out) = sc.output_transcription
+                && let Some(t) = out.text
+            {
+                self.push_model_text(t);
+            }
+        }
+
         if let Some(interim) = sc.interim_input_transcription
             && let Some(raw_text) = interim.text
             && !raw_text.is_empty()
@@ -327,6 +430,17 @@ impl GeminiEventStream {
             self.flush_pending_completed();
         }
 
+        if self.live_answers
+            && self.answer_open
+            && (sc.turn_complete == Some(true) || sc.generation_complete == Some(true))
+        {
+            self.answer_open = false;
+            self.pending.push_back(AsrRawEvent::ModelText {
+                text: String::new(),
+                done: true,
+            });
+        }
+
         Ok(())
     }
 }
@@ -335,17 +449,17 @@ impl AsrEventStream for GeminiEventStream {
     fn next_event(&mut self) -> BoxFuture<'_, Result<Option<AsrRawEvent>, TranscriptionError>> {
         Box::pin(async move {
             loop {
-                if let Some(ev) = self.pending.pop_front() {
+                if let Some(ev) = self.parser.pending.pop_front() {
                     return Ok(Some(ev));
                 }
-                if self.closing {
+                if self.parser.closing {
                     return Ok(None);
                 }
 
                 let Some(frame) = self.read.next().await else {
-                    self.flush_pending_completed();
-                    self.closing = true;
-                    return Ok(self.pending.pop_front());
+                    self.parser.flush_pending_completed();
+                    self.parser.closing = true;
+                    return Ok(self.parser.pending.pop_front());
                 };
 
                 let msg = frame
@@ -353,17 +467,17 @@ impl AsrEventStream for GeminiEventStream {
 
                 match msg {
                     Message::Text(txt) => {
-                        self.process_message(&txt)?;
+                        self.parser.process_message(&txt)?;
                     }
                     Message::Binary(bytes) => {
                         let txt = std::str::from_utf8(&bytes).map_err(|e| {
                             TranscriptionError::Protocol(format!("invalid UTF-8 binary frame: {e}"))
                         })?;
-                        self.process_message(txt)?;
+                        self.parser.process_message(txt)?;
                     }
                     Message::Close(_) => {
-                        self.flush_pending_completed();
-                        self.closing = true;
+                        self.parser.flush_pending_completed();
+                        self.parser.closing = true;
                     }
                     Message::Ping(_) | Message::Pong(_) | Message::Frame(_) => {}
                 }
@@ -513,6 +627,115 @@ mod tests {
         assert_eq!(segments[2].text, "Hola mundo");
         assert_eq!(segments[2].status, TranscriptStatus::Final);
         assert_eq!(segments[0].id, segments[2].id);
+    }
+
+    fn test_cfg() -> StreamConfig {
+        StreamConfig {
+            channel: Channel::System,
+            language: TranscriptionLanguageMode::Es,
+            vocabulary_prompt: "Fastify".to_string(),
+            sample_rate: 24_000,
+        }
+    }
+
+    fn drain(p: &mut GeminiParser) -> Vec<AsrRawEvent> {
+        p.pending.drain(..).collect()
+    }
+
+    const ANSWER_FRAMES: [&str; 4] = [
+        r#"{"serverContent":{"modelTurn":{"parts":[{"text":"Di que "},{"inlineData":{"mimeType":"audio/pcm;rate=24000","data":"AAAA"}}]}}}"#,
+        r#"{"serverContent":{"outputTranscription":{"text":"si"}}}"#,
+        r#"{"serverContent":{"modelTurn":{"parts":[{"inlineData":{"mimeType":"audio/pcm","data":"BBBB"}}]}}}"#,
+        r#"{"serverContent":{"generationComplete":true}}"#,
+    ];
+
+    #[test]
+    fn setup_message_unchanged_when_live_answers_off_and_extended_when_on() {
+        let cfg = test_cfg();
+        let off = build_setup_message("models/m", &cfg, false);
+        let expected_off = serde_json::json!({
+            "setup": {
+                "model": "models/m",
+                "generationConfig": { "responseModalities": ["AUDIO"] },
+                "systemInstruction": { "parts": [{ "text": build_system_instruction(&cfg) }] },
+                "inputAudioTranscription": {},
+            }
+        });
+        assert_eq!(off.to_string(), expected_off.to_string());
+        assert!(off["setup"].get("outputAudioTranscription").is_none());
+
+        let on = build_setup_message("models/m", &cfg, true);
+        assert_eq!(on["setup"]["model"], "models/m");
+        assert_eq!(
+            on["setup"]["generationConfig"]["responseModalities"],
+            serde_json::json!(["AUDIO"])
+        );
+        assert_eq!(
+            on["setup"]["inputAudioTranscription"],
+            serde_json::json!({})
+        );
+        assert_eq!(
+            on["setup"]["outputAudioTranscription"],
+            serde_json::json!({})
+        );
+        let text = on["setup"]["systemInstruction"]["parts"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert_ne!(text, build_system_instruction(&cfg));
+        assert!(text.contains("ONE short suggested reply"));
+        assert!(text.contains("Spanish (es)"));
+    }
+
+    #[test]
+    fn live_answers_emit_model_text_deltas_then_done_and_ignore_audio() {
+        let mut p = GeminiParser::new(true);
+        for f in ANSWER_FRAMES {
+            p.process_message(f).unwrap();
+        }
+        assert_eq!(
+            drain(&mut p),
+            vec![
+                AsrRawEvent::ModelText {
+                    text: "Di que ".into(),
+                    done: false
+                },
+                AsrRawEvent::ModelText {
+                    text: "si".into(),
+                    done: false
+                },
+                AsrRawEvent::ModelText {
+                    text: String::new(),
+                    done: true
+                },
+            ]
+        );
+
+        // A following turnComplete must not emit a second done.
+        p.process_message(r#"{"serverContent":{"turnComplete":true}}"#)
+            .unwrap();
+        assert!(drain(&mut p).is_empty());
+    }
+
+    #[test]
+    fn audio_only_model_turn_produces_no_events() {
+        let mut p = GeminiParser::new(true);
+        p.process_message(ANSWER_FRAMES[2]).unwrap();
+        p.process_message(r#"{"serverContent":{"turnComplete":true}}"#)
+            .unwrap();
+        assert!(drain(&mut p).is_empty());
+    }
+
+    #[test]
+    fn model_frames_ignored_when_live_answers_off() {
+        let mut p = GeminiParser::new(false);
+        for f in ANSWER_FRAMES {
+            p.process_message(f).unwrap();
+        }
+        assert!(
+            drain(&mut p)
+                .iter()
+                .all(|e| !matches!(e, AsrRawEvent::ModelText { .. }))
+        );
     }
 
     #[tokio::test]

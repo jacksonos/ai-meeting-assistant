@@ -21,6 +21,20 @@ use crate::{ChannelTranscriptionState, TranscriptionConfig, TranscriptionStatus}
 
 type SegmentCb = Box<dyn Fn(TranscriptSegment) + Send + Sync>;
 type StatusCb = Box<dyn Fn(TranscriptionStatus) + Send + Sync>;
+type ModelAnswerCb = Box<dyn Fn(ModelAnswer) + Send + Sync>;
+
+/// Incremental model answer (Gemini Live full-duplex mode).
+///
+/// `id` is stable for one answer; `delta` is the new text and `done` marks the end
+/// (the final event has an empty `delta`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelAnswer {
+    pub session_id: String,
+    pub source: TranscriptSource,
+    pub id: String,
+    pub delta: String,
+    pub done: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ChannelControl {
@@ -46,10 +60,22 @@ impl Default for ChannelControl {
 struct SharedCallbacks {
     on_segment: Mutex<Option<SegmentCb>>,
     on_status: Mutex<Option<StatusCb>>,
+    on_model_answer: Mutex<Option<ModelAnswerCb>>,
     status: Mutex<TranscriptionStatus>,
 }
 
 impl SharedCallbacks {
+    fn emit_model_answer(&self, answer: ModelAnswer) {
+        if let Some(cb) = self
+            .on_model_answer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            cb(answer);
+        }
+    }
+
     fn emit_segment(&self, seg: TranscriptSegment) {
         if let Some(cb) = self
             .on_segment
@@ -168,6 +194,7 @@ impl TranscriptionEngine {
         let shared = Arc::new(SharedCallbacks {
             on_segment: Mutex::new(None),
             on_status: Mutex::new(None),
+            on_model_answer: Mutex::new(None),
             status: Mutex::new(initial_status),
         });
 
@@ -329,6 +356,15 @@ impl TranscriptionEngine {
             .unwrap_or_else(|e| e.into_inner()) = Some(cb);
     }
 
+    /// Registers the hook receiving model answers (only produced in full-duplex mode).
+    pub fn on_model_answer(&self, cb: ModelAnswerCb) {
+        *self
+            .shared
+            .on_model_answer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(cb);
+    }
+
     pub fn on_status(&self, cb: StatusCb) {
         *self
             .shared
@@ -395,6 +431,7 @@ async fn run_channel(
     let mut normalizer = SegmentNormalizer::new();
     let mut batcher = AudioBatcher::new(24_000, config.batch_ms);
     let mut attempt: u32 = 0;
+    let mut answer_seq: u64 = 1;
 
     loop {
         if *shutdown_rx.borrow() {
@@ -557,6 +594,22 @@ async fn run_channel(
                             }
                             let _ = conn.sink.close().await;
                             break;
+                        }
+                        Ok(Some(AsrRawEvent::ModelText { text, done })) => {
+                            let prefix = match channel {
+                                Channel::System => "system",
+                                Channel::Microphone => "microphone",
+                            };
+                            shared.emit_model_answer(ModelAnswer {
+                                session_id: session_id.clone(),
+                                source: to_contract_channel(channel),
+                                id: format!("{prefix}:answer-{answer_seq}"),
+                                delta: text,
+                                done,
+                            });
+                            if done {
+                                answer_seq += 1;
+                            }
                         }
                         Ok(Some(raw)) => {
                             if let Some(seg) = normalizer.apply(&session_id, channel, raw, now_epoch_ms()) {
@@ -828,6 +881,47 @@ mod tests {
 
         engine.sync_audio_status(&audio_status(ListeningState::Idle, true, false));
         assert!(wait_until(|| engine.status().session_id.is_none()));
+    }
+
+    #[test]
+    fn model_text_events_are_emitted_as_model_answers() {
+        let (engine, _tokens, handle, _s_tx, _m_tx) = setup();
+        let answers = Arc::new(Mutex::new(Vec::<ModelAnswer>::new()));
+        let answers_cb = Arc::clone(&answers);
+        engine.on_model_answer(Box::new(move |a| {
+            answers_cb.lock().unwrap().push(a);
+        }));
+        let segments = Arc::new(Mutex::new(Vec::<TranscriptSegment>::new()));
+        let segs_cb = Arc::clone(&segments);
+        engine.on_segment(Box::new(move |s| segs_cb.lock().unwrap().push(s)));
+
+        engine.sync_audio_status(&audio_status(ListeningState::Listening, true, false));
+        assert!(wait_until(|| handle.connect_count(Channel::System) == 1));
+
+        for (text, done) in [
+            ("Di que ", false),
+            ("si", false),
+            ("", true),
+            ("otra", false),
+        ] {
+            handle.push_event(
+                Channel::System,
+                AsrRawEvent::ModelText {
+                    text: text.into(),
+                    done,
+                },
+            );
+        }
+        assert!(wait_until(|| answers.lock().unwrap().len() == 4));
+
+        let got = answers.lock().unwrap().clone();
+        assert_eq!(got[0].delta, "Di que ");
+        assert_eq!(got[1].delta, "si");
+        assert!(got[2].done);
+        assert_eq!(got[0].id, got[2].id);
+        assert_ne!(got[2].id, got[3].id);
+        assert_eq!(got[0].source, TranscriptSource::System);
+        assert!(segments.lock().unwrap().is_empty());
     }
 
     #[test]

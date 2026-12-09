@@ -111,9 +111,10 @@ impl SegmentNormalizer {
                     language: resolved_lang,
                 })
             }
-            AsrRawEvent::SpeechStarted | AsrRawEvent::SpeechStopped | AsrRawEvent::Error { .. } => {
-                None
-            }
+            AsrRawEvent::SpeechStarted
+            | AsrRawEvent::SpeechStopped
+            | AsrRawEvent::ModelText { .. }
+            | AsrRawEvent::Error { .. } => None,
         }
     }
 }
