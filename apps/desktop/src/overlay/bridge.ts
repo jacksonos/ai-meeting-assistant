@@ -43,6 +43,8 @@ export interface OverlayBridge {
   onAudioLevels(handler: (levels: AudioLevels) => void): Promise<Unlisten>;
   getTranscriptionStatus(): Promise<TranscriptionStatus>;
   setTranscriptionConfig(config: TranscriptionConfigUpdate): Promise<TranscriptionStatus>;
+  getGeminiLive(): Promise<boolean>;
+  setGeminiLive(enabled: boolean): Promise<boolean>;
   onTranscriptionSegment(handler: (segment: TranscriptSegment) => void): Promise<Unlisten>;
   onTranscriptionStatus(handler: (status: TranscriptionStatus) => void): Promise<Unlisten>;
   requestSuggestion(sessionId?: string, question?: string): Promise<void>;
@@ -84,6 +86,8 @@ export const tauriBridge: OverlayBridge = {
       language: config.language,
       vocabularyPrompt: config.vocabularyPrompt,
     }),
+  getGeminiLive: () => invoke<boolean>("get_gemini_live"),
+  setGeminiLive: (enabled) => invoke<boolean>("set_gemini_live", { enabled }),
   onTranscriptionSegment: (handler) =>
     listen<TranscriptSegment>("transcription://segment", (e) => handler(e.payload)),
   onTranscriptionStatus: (handler) =>

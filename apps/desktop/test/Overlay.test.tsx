@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OverlayBridge } from "../src/overlay/bridge";
 import { Overlay } from "../src/overlay/Overlay";
@@ -86,6 +86,7 @@ function fakeBridge(initial: OverlayStatus) {
     modelProfile: "ultra_fast",
     gatewayUrl: "http://127.0.0.1:8080",
   };
+  let geminiLive = false;
   let history: HistorySessionSummary[] = [
     { id: "s-old", startedAt: 100, endedAt: 200, segmentCount: 4 },
   ];
@@ -136,6 +137,11 @@ function fakeBridge(initial: OverlayStatus) {
         vocabularyPrompt: cfg.vocabularyPrompt,
       };
       return transcription;
+    }),
+    getGeminiLive: vi.fn(async () => geminiLive),
+    setGeminiLive: vi.fn(async (enabled: boolean) => {
+      geminiLive = enabled;
+      return geminiLive;
     }),
     onTranscriptionSegment: vi.fn(async (h: (seg: TranscriptSegment) => void) => {
       emitSegment = h;
@@ -594,6 +600,18 @@ describe("Overlay suggestions", () => {
     expect(bridge.setSuggestionPreferences).toHaveBeenLastCalledWith(
       expect.objectContaining({ style: "executive", depth: "deep", modelProfile: "balanced" }),
     );
+  });
+});
+
+describe("Overlay Gemini Live toggle", () => {
+  it("is off by default and calls setGeminiLive when toggled", async () => {
+    const { bridge } = await renderOverlay(status({ mode: "expanded" }));
+    const box = (await screen.findByLabelText(/Gemini Live completo/)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(screen.getByText(/TRANSCRIPTION_PROVIDER=gemini/)).toBeTruthy();
+    fireEvent.click(box);
+    expect(bridge.setGeminiLive).toHaveBeenCalledWith(true);
+    await waitFor(() => expect(box.checked).toBe(true));
   });
 });
 

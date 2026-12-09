@@ -1,19 +1,25 @@
 //! Direct streaming client to the ASR provider using an ephemeral token (ADR-012, ADR-017).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use copilot_audio_core::Channel;
-use copilot_contracts::{TranscriptSegment, TranscriptionLanguageMode};
+use copilot_contracts::{TranscriptSegment, TranscriptionLanguageMode, TranscriptionTokenResponse};
 use copilot_transcription_core::gateway_client::GatewayTokenClient;
-use copilot_transcription_core::provider::{AsrAdapter, TokenClient};
+use copilot_transcription_core::provider::{
+    AsrAdapter, AsrConnection, BoxFuture, StreamConfig, TokenClient,
+};
 use copilot_transcription_core::realtime_client::GatewayRealtimeClient;
 use copilot_transcription_core::{
-    MultiProviderAsrAdapter, TranscriptionConfig, TranscriptionEngine, TranscriptionStatus,
+    MultiProviderAsrAdapter, TranscriptionConfig, TranscriptionEngine, TranscriptionError,
+    TranscriptionStatus,
 };
 use tauri::{AppHandle, Emitter};
 
 use crate::audio::AudioController;
+use crate::live_answers::{LiveAnswerMapper, parse_flag};
 use crate::overlay::MAIN_WINDOW;
+use crate::suggestions::SUGGESTION_EVENT;
 
 pub const SEGMENT_EVENT: &str = "transcription://segment";
 pub const STATUS_EVENT: &str = "transcription://status";
@@ -39,8 +45,42 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Picks the classic or the Gemini Live full-duplex adapter at connect time (ADR-022),
+/// so the mode can be flipped at runtime followed by a session restart.
+struct SwitchableAsrAdapter {
+    live: Arc<AtomicBool>,
+    classic: MultiProviderAsrAdapter,
+    full: MultiProviderAsrAdapter,
+}
+
+impl AsrAdapter for SwitchableAsrAdapter {
+    fn name(&self) -> &'static str {
+        "switchable-multi-provider"
+    }
+
+    fn connect<'a>(
+        &'a self,
+        token: &'a TranscriptionTokenResponse,
+        config: &'a StreamConfig,
+    ) -> BoxFuture<'a, Result<AsrConnection, TranscriptionError>> {
+        if self.live.load(Ordering::SeqCst) {
+            self.full.connect(token, config)
+        } else {
+            self.classic.connect(token, config)
+        }
+    }
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[derive(Default)]
 pub struct TranscriptionController {
+    live_answers: Arc<AtomicBool>,
     engine: Arc<Mutex<Option<Arc<TranscriptionEngine>>>>,
     realtime: Arc<Mutex<Option<Arc<GatewayRealtimeClient>>>>,
 }
@@ -73,6 +113,11 @@ impl TranscriptionController {
             ..TranscriptionConfig::default()
         };
 
+        self.live_answers.store(
+            parse_flag(std::env::var("COPILOT_GEMINI_LIVE").ok().as_deref()),
+            Ordering::SeqCst,
+        );
+
         let (token_client, adapter): (Arc<dyn TokenClient>, Arc<dyn AsrAdapter>) = match kind {
             BackendKind::Gateway => (
                 Arc::new(GatewayTokenClient::new(
@@ -80,7 +125,11 @@ impl TranscriptionController {
                     config.auth_token.clone(),
                     config.api_key.clone(),
                 )),
-                Arc::new(MultiProviderAsrAdapter::new()),
+                Arc::new(SwitchableAsrAdapter {
+                    live: Arc::clone(&self.live_answers),
+                    classic: MultiProviderAsrAdapter::new(),
+                    full: MultiProviderAsrAdapter::new().with_live_answers(true),
+                }),
             ),
             #[cfg(feature = "synthetic-audio")]
             BackendKind::Synthetic => (
@@ -114,6 +163,18 @@ impl TranscriptionController {
             }
             if let Err(e) = app_seg.emit_to(MAIN_WINDOW, SEGMENT_EVENT, seg) {
                 eprintln!("failed to emit {SEGMENT_EVENT}: {e}");
+            }
+        }));
+
+        // Gemini Live full-duplex: model answers become the existing suggestion events.
+        let app_ans = app.clone();
+        let mapper = Mutex::new(LiveAnswerMapper::default());
+        engine.on_model_answer(Box::new(move |answer| {
+            let events = lock(&mapper).map(&answer, now_ms());
+            for ev in events {
+                if let Err(e) = app_ans.emit_to(MAIN_WINDOW, SUGGESTION_EVENT, ev) {
+                    eprintln!("failed to emit {SUGGESTION_EVENT}: {e}");
+                }
             }
         }));
 
@@ -152,6 +213,20 @@ impl TranscriptionController {
         let engine = guard.as_ref().ok_or_else(|| NOT_INITIALIZED.to_string())?;
         engine.update_settings(language, vocabulary_prompt);
         Ok(engine.status())
+    }
+
+    pub fn gemini_live(&self) -> bool {
+        self.live_answers.load(Ordering::SeqCst)
+    }
+
+    /// Enables/disables Gemini Live full-duplex mode and reconnects active sessions.
+    pub fn set_gemini_live(&self, enabled: bool) -> Result<bool, String> {
+        let guard = lock(&self.engine);
+        let engine = guard.as_ref().ok_or_else(|| NOT_INITIALIZED.to_string())?;
+        if self.live_answers.swap(enabled, Ordering::SeqCst) != enabled {
+            engine.restart_sessions();
+        }
+        Ok(enabled)
     }
 
     pub fn realtime_client(&self) -> Option<Arc<GatewayRealtimeClient>> {

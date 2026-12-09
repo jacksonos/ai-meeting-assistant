@@ -8,8 +8,10 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
   const [models, setModels] = useState<ModelInfo[]>([]);
   const [update, setUpdate] = useState<UpdateStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [geminiLive, setGeminiLive] = useState(false);
 
   const loadAll = useCallback(() => {
+    bridge.getGeminiLive().then(setGeminiLive, (e) => setError(String(e)));
     bridge.getAppSettings().then(setSettings, (e) => setError(String(e)));
     bridge.listHistorySessions().then(setSessions, (e) => setError(String(e)));
     bridge.listModels().then(
@@ -25,6 +27,11 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
   const toggleHistory = (enabled: boolean) => {
     setError(null);
     bridge.setHistoryEnabled(enabled).then(setSettings, (e) => setError(String(e)));
+  };
+
+  const toggleGeminiLive = (enabled: boolean) => {
+    setError(null);
+    bridge.setGeminiLive(enabled).then(setGeminiLive, (e) => setError(String(e)));
   };
 
   const clearAll = () => {
@@ -59,6 +66,21 @@ export function ReleasePanel({ bridge }: { bridge: OverlayBridge }) {
             </button>
           )}
         </div>
+      </div>
+
+      <div className="space-y-1 rounded border border-white/10 p-2">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={geminiLive}
+            onChange={(e) => toggleGeminiLive(e.target.checked)}
+          />
+          Gemini Live completo (experimental)
+        </label>
+        <p className="text-[10px] text-white/60">
+          Solo funciona con TRANSCRIPTION_PROVIDER=gemini. El modo clásico ofrece 3 alternativas;
+          este modo da una única respuesta del modelo.
+        </p>
       </div>
 
       <div className="space-y-1 rounded border border-white/10 p-2">

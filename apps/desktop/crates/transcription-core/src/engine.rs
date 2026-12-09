@@ -306,6 +306,14 @@ impl TranscriptionEngine {
         self.apply_controls_locked(&inner);
     }
 
+    /// Forces active channels to reconnect with the current settings (e.g. after the
+    /// adapter's behavior changed at runtime).
+    pub fn restart_sessions(&self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.generation += 1;
+        self.apply_controls_locked(&inner);
+    }
+
     fn apply_controls_locked(&self, inner: &EngineInner) {
         let listening = inner
             .last_audio

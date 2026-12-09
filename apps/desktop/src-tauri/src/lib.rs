@@ -5,6 +5,7 @@
 mod audio;
 mod commands;
 mod hotkeys;
+mod live_answers;
 mod overlay;
 mod storage;
 mod suggestions;
@@ -69,6 +70,8 @@ pub fn run() {
             commands::set_communications_mode,
             commands::get_transcription_status,
             commands::set_transcription_config,
+            commands::get_gemini_live,
+            commands::set_gemini_live,
             commands::request_suggestion,
             commands::cancel_suggestion,
             commands::set_suggestion_preferences,

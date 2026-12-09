@@ -141,6 +141,19 @@ pub fn set_transcription_config(
     Ok(status)
 }
 
+#[tauri::command]
+pub fn get_gemini_live(transcription: State<'_, TranscriptionController>) -> bool {
+    transcription.gemini_live()
+}
+
+#[tauri::command]
+pub fn set_gemini_live(
+    transcription: State<'_, TranscriptionController>,
+    enabled: bool,
+) -> Result<bool, String> {
+    transcription.set_gemini_live(enabled)
+}
+
 #[tauri::command(async)]
 pub fn request_suggestion(
     suggestions: State<'_, SuggestionController>,
