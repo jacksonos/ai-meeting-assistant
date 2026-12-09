@@ -1,9 +1,9 @@
-export type CredentialKey = "openai" | "anthropic" | "gatewayApiKey";
+export type CredentialKey = "openai" | "anthropic" | "gemini" | "gatewayApiKey";
 
 export interface CredentialStore {
   get(key: CredentialKey): string | undefined;
   has(key: CredentialKey): boolean;
-  configuredProviders(): { openai: boolean; anthropic: boolean };
+  configuredProviders(): { openai: boolean; anthropic: boolean; gemini: boolean };
 }
 
 /**
@@ -29,10 +29,11 @@ export class EnvCredentialStore implements CredentialStore {
     return this.secrets.has(key);
   }
 
-  configuredProviders(): { openai: boolean; anthropic: boolean } {
+  configuredProviders(): { openai: boolean; anthropic: boolean; gemini: boolean } {
     return {
       openai: this.has("openai"),
       anthropic: this.has("anthropic"),
+      gemini: this.has("gemini"),
     };
   }
 
@@ -40,6 +41,7 @@ export class EnvCredentialStore implements CredentialStore {
     return {
       openai: this.has("openai"),
       anthropic: this.has("anthropic"),
+      gemini: this.has("gemini"),
       gatewayApiKey: this.has("gatewayApiKey"),
     };
   }

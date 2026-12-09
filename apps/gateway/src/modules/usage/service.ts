@@ -12,6 +12,12 @@ const DEFAULT_PRICING: Record<string, ModelPricePer1k> = {
   "o3-mini": { inputUsd: 0.0011, outputUsd: 0.0044 },
   "claude-haiku-4-5": { inputUsd: 0.0008, outputUsd: 0.004 },
   "claude-sonnet-4-5": { inputUsd: 0.003, outputUsd: 0.015 },
+  "gemini-3.8-flash": { inputUsd: 0.00015, outputUsd: 0.0006 },
+  "gemini-4-hydrogen": { inputUsd: 0.0005, outputUsd: 0.002 },
+  "gemini-4-carbon": { inputUsd: 0.002, outputUsd: 0.008 },
+  "gemini-2.5-flash-lite": { inputUsd: 0.0001, outputUsd: 0.0004 },
+  "gemini-2.5-flash": { inputUsd: 0.0003, outputUsd: 0.0025 },
+  "gemini-2.5-pro": { inputUsd: 0.00125, outputUsd: 0.01 },
 };
 
 interface SubjectUsage {

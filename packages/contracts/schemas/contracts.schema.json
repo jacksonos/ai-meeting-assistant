@@ -91,7 +91,7 @@
     },
     "LlmProviderId": {
       "type": "string",
-      "enum": ["openai", "anthropic", "fake"]
+      "enum": ["openai", "anthropic", "gemini", "fake"]
     },
     "ModelInfo": {
       "type": "object",

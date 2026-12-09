@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { LlmProviderId } from "@copilot/contracts";
 
-export type TranscriptionProviderKind = "openai" | "fake";
+export type TranscriptionProviderKind = "openai" | "gemini" | "fake";
 
 export interface GatewayConfig {
   host: string;
@@ -26,6 +26,14 @@ export interface GatewayConfig {
   anthropicModelUltraFast: string;
   anthropicModelBalanced: string;
   anthropicModelAdvanced: string;
+  geminiApiKey: string | undefined;
+  geminiBaseUrl: string;
+  geminiApiVersion: string;
+  geminiRealtimeUrl: string;
+  geminiTranscriptionModel: string;
+  geminiModelUltraFast: string;
+  geminiModelBalanced: string;
+  geminiModelAdvanced: string;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number, name: string): number {
@@ -39,13 +47,13 @@ function parsePositiveInt(raw: string | undefined, fallback: number, name: strin
 
 function parseProvider(raw: string | undefined): TranscriptionProviderKind {
   if (raw === undefined || raw === "" || raw === "openai") return "openai";
-  if (raw === "fake") return "fake";
+  if (raw === "gemini" || raw === "fake") return raw;
   throw new Error(`Invalid TRANSCRIPTION_PROVIDER: ${raw}`);
 }
 
 function parseLlmProvider(raw: string | undefined): LlmProviderId {
   if (raw === undefined || raw === "" || raw === "openai") return "openai";
-  if (raw === "anthropic" || raw === "fake") return raw;
+  if (raw === "anthropic" || raw === "gemini" || raw === "fake") return raw;
   throw new Error(`Invalid LLM_DEFAULT_PROVIDER: ${raw}`);
 }
 
@@ -64,6 +72,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     env.OPENAI_API_KEY && env.OPENAI_API_KEY.length > 0 ? env.OPENAI_API_KEY : undefined;
   const anthropicApiKey =
     env.ANTHROPIC_API_KEY && env.ANTHROPIC_API_KEY.length > 0 ? env.ANTHROPIC_API_KEY : undefined;
+  const geminiApiKey =
+    env.GEMINI_API_KEY && env.GEMINI_API_KEY.length > 0
+      ? env.GEMINI_API_KEY
+      : env.GOOGLE_API_KEY && env.GOOGLE_API_KEY.length > 0
+        ? env.GOOGLE_API_KEY
+        : undefined;
+  const geminiApiVersion = env.GEMINI_API_VERSION || "v1beta";
 
   return {
     host: env.HOST ?? "127.0.0.1",
@@ -101,5 +116,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     anthropicModelUltraFast: env.ANTHROPIC_MODEL_ULTRA_FAST || "claude-haiku-4-5",
     anthropicModelBalanced: env.ANTHROPIC_MODEL_BALANCED || "claude-sonnet-4-5",
     anthropicModelAdvanced: env.ANTHROPIC_MODEL_ADVANCED || "claude-sonnet-4-5",
+    geminiApiKey,
+    geminiBaseUrl: (env.GEMINI_BASE_URL || "https://generativelanguage.googleapis.com").replace(
+      /\/+$/,
+      "",
+    ),
+    geminiApiVersion,
+    geminiRealtimeUrl:
+      env.GEMINI_REALTIME_URL ||
+      `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.${geminiApiVersion}.GenerativeService.BidiGenerateContentConstrained`,
+    geminiTranscriptionModel: env.GEMINI_TRANSCRIPTION_MODEL || "gemini-4-live",
+    geminiModelUltraFast: env.GEMINI_MODEL_ULTRA_FAST || "gemini-3.8-flash",
+    geminiModelBalanced: env.GEMINI_MODEL_BALANCED || "gemini-4-hydrogen",
+    geminiModelAdvanced: env.GEMINI_MODEL_ADVANCED || "gemini-4-carbon",
   };
 }

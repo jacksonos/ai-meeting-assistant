@@ -37,4 +37,18 @@ describe("loadConfig", () => {
       /Invalid TRANSCRIPTION_PROVIDER/,
     );
   });
+
+  it("supports Gemini defaults and GOOGLE_API_KEY fallback", () => {
+    const cfg = loadConfig({
+      GOOGLE_API_KEY: "gem-fallback",
+      TRANSCRIPTION_PROVIDER: "gemini",
+      LLM_DEFAULT_PROVIDER: "gemini",
+    });
+    expect(cfg.geminiApiKey).toBe("gem-fallback");
+    expect(cfg.geminiApiVersion).toBe("v1beta");
+    expect(cfg.geminiTranscriptionModel).toBe("gemini-4-live");
+    expect(cfg.transcriptionProvider).toBe("gemini");
+    expect(cfg.llmDefaultProvider).toBe("gemini");
+    expect(cfg.geminiRealtimeUrl).toContain("BidiGenerateContentConstrained");
+  });
 });

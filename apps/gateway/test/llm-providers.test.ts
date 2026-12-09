@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AnthropicLlmProvider } from "../src/providers/llm/anthropic/anthropic-llm-provider.ts";
+import { GeminiLlmProvider } from "../src/providers/llm/gemini/gemini-llm-provider.ts";
 import { OpenAiLlmProvider } from "../src/providers/llm/openai/openai-llm-provider.ts";
 import type { LLMEvent } from "../src/providers/llm/llm.interface.ts";
 
@@ -127,5 +128,90 @@ describe("AnthropicLlmProvider", () => {
       expect(events[2].text).toBe("Claro, listo.");
       expect(events[2].usage).toEqual({ inputTokens: 20, outputTokens: 7 });
     }
+  });
+});
+
+describe("GeminiLlmProvider", () => {
+  it("streams deltas, skips thought parts, and extracts usageMetadata from SSE", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse",
+      );
+      expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("gem-secret");
+      return sseResponse([
+        'data: {"candidates":[{"content":{"parts":[{"text":"Internal thought","thought":true},{"text":"Hola "}]}}]}',
+        "",
+        'data: {"candidates":[{"content":{"parts":[{"text":"Gemini"}]}}],"usageMetadata":{"promptTokenCount":15,"candidatesTokenCount":8}}',
+        "",
+      ]);
+    });
+
+    const provider = new GeminiLlmProvider({
+      apiKey: "gem-secret",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      fetchImpl: fetchMock,
+    });
+    expect(provider.isConfigured).toBe(true);
+
+    const events = await collect(
+      provider.generate({
+        requestId: "r-gem-1",
+        model: "models/gemini-3.8-flash",
+        systemPrompt: "Be concise",
+        messages: [{ role: "user", content: "Hi" }],
+        maxTokens: 200,
+      }),
+    );
+
+    expect(events[0]).toEqual({ type: "delta", text: "Hola " });
+    expect(events[1]).toEqual({ type: "delta", text: "Gemini" });
+    expect(events[2]?.type).toBe("completed");
+    if (events[2]?.type === "completed") {
+      expect(events[2].text).toBe("Hola Gemini");
+      expect(events[2].usage).toEqual({ inputTokens: 15, outputTokens: 8 });
+    }
+  });
+
+  it("reports PROVIDER_NOT_CONFIGURED and retryable HTTP errors", async () => {
+    const unconfigured = new GeminiLlmProvider({
+      baseUrl: "https://generativelanguage.googleapis.com",
+    });
+    expect(unconfigured.isConfigured).toBe(false);
+    const errEvents = await collect(
+      unconfigured.generate({
+        requestId: "r-gem-2",
+        model: "gemini-3.8-flash",
+        messages: [{ role: "user", content: "Hi" }],
+      }),
+    );
+    expect(errEvents).toEqual([
+      {
+        type: "error",
+        code: "PROVIDER_NOT_CONFIGURED",
+        message: "Gemini API key is not configured",
+        retryable: false,
+      },
+    ]);
+
+    const rateLimited = new GeminiLlmProvider({
+      apiKey: "gem-secret",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      fetchImpl: vi.fn<typeof fetch>(async () => new Response("rate limited", { status: 429 })),
+    });
+    const retryEvents = await collect(
+      rateLimited.generate({
+        requestId: "r-gem-3",
+        model: "gemini-3.8-flash",
+        messages: [{ role: "user", content: "Hi" }],
+      }),
+    );
+    expect(retryEvents).toEqual([
+      {
+        type: "error",
+        code: "UPSTREAM_ERROR",
+        message: "Gemini streamGenerateContent returned HTTP 429",
+        retryable: true,
+      },
+    ]);
   });
 });

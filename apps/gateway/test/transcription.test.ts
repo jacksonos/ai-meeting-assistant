@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.ts";
+import { GeminiTranscriptionProvider } from "../src/providers/transcription/gemini/gemini-transcription-provider.ts";
 import { OpenAiTranscriptionProvider } from "../src/providers/transcription/openai/openai-transcription-provider.ts";
 
 describe("POST /v1/transcription/token", () => {
@@ -223,5 +224,81 @@ describe("POST /v1/transcription/token", () => {
     });
     expect(limited.statusCode).toBe(429);
     expect((limited.json() as { retryable: boolean }).retryable).toBe(true);
+  });
+
+  it("issues ephemeral auth_tokens via Gemini provider with gemini-4-live", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe("https://generativelanguage.googleapis.com/v1beta/auth_tokens");
+      expect((init?.headers as Record<string, string>)["x-goog-api-key"]).toBe("gem-api-key");
+      const sentBody = JSON.parse(String(init?.body)) as {
+        uses: number;
+        expireTime: string;
+        newSessionExpireTime: string;
+      };
+      expect(sentBody.uses).toBe(1);
+      expect(sentBody.expireTime).toBeTruthy();
+      expect(sentBody.newSessionExpireTime).toBeTruthy();
+
+      return new Response(
+        JSON.stringify({
+          name: "auth_tokens/gem_ephemeral_1",
+          expireTime: "2026-12-09T00:10:00.000Z",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const provider = new GeminiTranscriptionProvider({
+      apiKey: "gem-api-key",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      apiVersion: "v1beta",
+      realtimeUrl:
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+      model: "gemini-4-live",
+      ttlSeconds: 600,
+      fetchImpl: fetchMock,
+      now: () => 1_700_000_000_000,
+    });
+
+    const app = buildApp({
+      config: { authSecret: "sec" },
+      transcriptionProvider: provider,
+    });
+    apps.push(app);
+    const authToken = await issueAuthToken(app);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/transcription/token",
+      headers: { authorization: `Bearer ${authToken}` },
+      payload: { sessionId: "sess-g", channel: "system", language: "auto" },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      provider: "gemini",
+      token: "auth_tokens/gem_ephemeral_1",
+      expiresAt: Date.parse("2026-12-09T00:10:00.000Z"),
+      endpoint:
+        "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained",
+      model: "gemini-4-live",
+      sampleRate: 24000,
+    });
+  });
+
+  it("returns 503 PROVIDER_NOT_CONFIGURED when Gemini key is missing", async () => {
+    const app = buildApp({
+      config: { authSecret: "sec", transcriptionProvider: "gemini", geminiApiKey: undefined },
+    });
+    apps.push(app);
+    const authToken = await issueAuthToken(app);
+
+    const res = await app.inject({
+      method: "POST",
+      url: "/v1/transcription/token",
+      headers: { authorization: `Bearer ${authToken}` },
+      payload: { sessionId: "sess-g", channel: "microphone" },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toMatchObject({ code: "PROVIDER_NOT_CONFIGURED", retryable: false });
   });
 });
