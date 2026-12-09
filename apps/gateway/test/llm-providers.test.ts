@@ -209,7 +209,33 @@ describe("GeminiLlmProvider", () => {
       {
         type: "error",
         code: "UPSTREAM_ERROR",
-        message: "Gemini streamGenerateContent returned HTTP 429",
+        message: "Gemini streamGenerateContent returned HTTP 429: rate limited",
+        retryable: true,
+      },
+    ]);
+
+    const overloadedFetch = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response("overloaded", { status: 503 }))
+      .mockResolvedValueOnce(new Response("overloaded", { status: 503 }));
+    const overloaded = new GeminiLlmProvider({
+      apiKey: "gem-secret",
+      baseUrl: "https://generativelanguage.googleapis.com",
+      fetchImpl: overloadedFetch,
+    });
+    const overloadedEvents = await collect(
+      overloaded.generate({
+        requestId: "r-gem-4",
+        model: "gemini-3.8-flash",
+        messages: [{ role: "user", content: "Hi" }],
+      }),
+    );
+    expect(overloadedFetch).toHaveBeenCalledTimes(2);
+    expect(overloadedEvents).toEqual([
+      {
+        type: "error",
+        code: "UPSTREAM_ERROR",
+        message: "Gemini streamGenerateContent returned HTTP 503: overloaded",
         retryable: true,
       },
     ]);

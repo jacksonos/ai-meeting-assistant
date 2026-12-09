@@ -7,6 +7,9 @@ import {
 } from "../llm.interface.ts";
 import { readSseStream } from "../sse-reader.ts";
 
+const RETRYABLE_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
+const RETRY_DELAYS_MS: readonly number[] = [400];
+
 export interface GeminiLlmProviderOptions {
   apiKey?: string | undefined;
   baseUrl: string;
@@ -91,15 +94,22 @@ export class GeminiLlmProvider implements LLMProvider {
 
       let response: Response;
       try {
-        response = await this.fetchImpl(url, {
-          method: "POST",
-          headers: {
-            "x-goog-api-key": this.apiKey!,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-        });
+        // Retry once on transient 5xx (e.g. 503 "model overloaded") before surfacing the error.
+        for (let attempt = 0; ; attempt++) {
+          response = await this.fetchImpl(url, {
+            method: "POST",
+            headers: {
+              "x-goog-api-key": this.apiKey!,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          });
+          if (attempt >= RETRY_DELAYS_MS.length || !RETRYABLE_STATUSES.has(response.status)) break;
+          await response.body?.cancel().catch(() => undefined);
+          await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+          if (controller.signal.aborted) return;
+        }
       } catch {
         if (controller.signal.aborted) return;
         yield {
@@ -112,10 +122,11 @@ export class GeminiLlmProvider implements LLMProvider {
       }
 
       if (!response.ok || !response.body) {
+        const detail = (await response.text().catch(() => "")).trim().slice(0, 300);
         yield {
           type: "error",
           code: "UPSTREAM_ERROR",
-          message: `Gemini streamGenerateContent returned HTTP ${response.status}`,
+          message: `Gemini streamGenerateContent returned HTTP ${response.status}${detail ? `: ${detail}` : ""}`,
           retryable: response.status >= 500 || response.status === 429,
         };
         return;
