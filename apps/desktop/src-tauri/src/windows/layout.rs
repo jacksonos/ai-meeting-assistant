@@ -17,6 +17,7 @@ pub fn top_right(
 }
 
 /// New x so that the right edge stays where it was after a width change.
+#[cfg(any(test, not(target_os = "linux")))]
 pub fn keep_right_edge(old_x: i32, old_width: i32, new_width: i32) -> i32 {
     old_x + old_width - new_width
 }

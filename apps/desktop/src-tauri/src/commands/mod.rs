@@ -24,6 +24,8 @@ use crate::windows::OverlayMode;
 pub struct AppInfo {
     pub name: &'static str,
     pub version: &'static str,
+    /// `std::env::consts::OS`: "windows", "linux"…
+    pub platform: &'static str,
 }
 
 #[tauri::command]
@@ -31,7 +33,21 @@ pub fn app_info() -> AppInfo {
     AppInfo {
         name: "AI Meeting Copilot",
         version: env!("CARGO_PKG_VERSION"),
+        platform: std::env::consts::OS,
     }
+}
+
+/// Binds (or removes) the shortcuts in the desktop's own settings, for sessions
+/// where apps cannot register global hotkeys (ADR-022). Only on user request.
+#[tauri::command(async)]
+pub fn set_desktop_shortcuts(
+    app: AppHandle,
+    controller: State<'_, OverlayController>,
+    enabled: bool,
+) -> Result<OverlayStatus, String> {
+    let setup = crate::hotkeys::set_desktop_shortcuts(enabled)?;
+    controller.set_hotkeys(&app, setup);
+    Ok(controller.status())
 }
 
 #[tauri::command]
@@ -238,7 +254,11 @@ mod tests {
         assert_eq!(info.version, env!("CARGO_PKG_VERSION"));
         assert_eq!(
             serde_json::to_value(&info).unwrap(),
-            serde_json::json!({ "name": "AI Meeting Copilot", "version": env!("CARGO_PKG_VERSION") })
+            serde_json::json!({
+                "name": "AI Meeting Copilot",
+                "version": env!("CARGO_PKG_VERSION"),
+                "platform": std::env::consts::OS,
+            })
         );
     }
 }

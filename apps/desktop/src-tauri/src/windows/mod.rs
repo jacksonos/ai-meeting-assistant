@@ -3,9 +3,12 @@
 //! See `docs/01-architecture/desktop/overlay-windows.md`.
 
 pub mod capture;
+#[cfg(target_os = "linux")]
+pub mod gtk_overlay;
 pub mod layout;
 
 use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "linux"))]
 use tauri::{LogicalSize, PhysicalPosition, Runtime, WebviewWindow};
 
 /// Visual state of the overlay (docs §5.1).
@@ -30,6 +33,7 @@ impl OverlayMode {
 
 /// Applies `mode` to the window. Resizing keeps the top-right corner fixed,
 /// so expanding never pushes the overlay off the right edge of the screen.
+#[cfg(not(target_os = "linux"))]
 pub fn apply_mode<R: Runtime>(window: &WebviewWindow<R>, mode: OverlayMode) -> tauri::Result<()> {
     let Some((width, height)) = mode.logical_size() else {
         return window.hide();
@@ -48,6 +52,7 @@ pub fn apply_mode<R: Runtime>(window: &WebviewWindow<R>, mode: OverlayMode) -> t
 }
 
 /// Places the window at the top-right corner of the work area of its monitor.
+#[cfg(not(target_os = "linux"))]
 pub fn place_top_right<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
     let Some(monitor) = window.current_monitor()?.or(window.primary_monitor()?) else {
         return Ok(());

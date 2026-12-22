@@ -3,7 +3,8 @@
 //! `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` needs Windows 10 2004+.
 //! It only affects capture methods that honour display affinity: it is NOT a
 //! guarantee of invisibility. Results per app are tracked in
-//! `docs/06-quality/capture-exclusion-tests.md`.
+//! `docs/06-quality/capture-exclusion-tests.md`. Other systems have no
+//! equivalent (ADR-022): the UI must say that the overlay is visible.
 
 use serde::Serialize;
 use tauri::{Runtime, WebviewWindow};
@@ -12,6 +13,8 @@ use tauri::{Runtime, WebviewWindow};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureStatus {
+    /// Whether this system can exclude a window from capture at all.
+    pub supported: bool,
     /// What the user asked for.
     pub requested: bool,
     /// Whether the OS accepted the request.
@@ -23,11 +26,13 @@ impl CaptureStatus {
     pub fn from_result(requested: bool, result: Result<(), String>) -> Self {
         match result {
             Ok(()) => CaptureStatus {
+                supported: SUPPORTED,
                 requested,
                 active: requested,
                 error: None,
             },
             Err(error) => CaptureStatus {
+                supported: SUPPORTED,
                 requested,
                 active: false,
                 error: Some(error),
@@ -35,6 +40,8 @@ impl CaptureStatus {
         }
     }
 }
+
+pub const SUPPORTED: bool = cfg!(windows);
 
 /// Turns capture exclusion on or off for `window`.
 pub fn set_excluded<R: Runtime>(window: &WebviewWindow<R>, excluded: bool) -> Result<(), String> {
@@ -82,9 +89,13 @@ mod platform {
 
     pub fn set_excluded<R: Runtime>(
         _window: &WebviewWindow<R>,
-        _excluded: bool,
+        excluded: bool,
     ) -> Result<(), String> {
-        Err("capture exclusion is only supported on Windows".into())
+        if excluded {
+            Err("Este sistema no permite ocultar el overlay al compartir pantalla".into())
+        } else {
+            Ok(())
+        }
     }
 }
 

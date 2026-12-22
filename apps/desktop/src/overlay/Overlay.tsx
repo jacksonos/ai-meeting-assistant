@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { OverlayBridge } from "./bridge";
-import { HOTKEYS, type CaptureStatus } from "./types";
+import { HOTKEYS, type CaptureStatus, type HotkeySupport } from "./types";
 import { AudioBar, AudioPanel } from "./AudioViews";
 import { ReleasePanel } from "./ReleaseViews";
 import { CompactSuggestionBar, SuggestionPanel } from "./SuggestionViews";
@@ -13,7 +13,7 @@ import { useTranscription } from "./useTranscription";
 function CaptureBadge({ capture }: { capture: CaptureStatus }) {
   const [text, tone] = capture.active
     ? ["Oculto en capturas", "bg-emerald-500/20 text-emerald-200"]
-    : capture.requested
+    : capture.requested && capture.supported
       ? ["Exclusión no aplicada", "bg-amber-500/25 text-amber-100"]
       : ["Visible en capturas", "bg-amber-500/25 text-amber-100"];
   return (
@@ -23,6 +23,42 @@ function CaptureBadge({ capture }: { capture: CaptureStatus }) {
     >
       {text}
     </span>
+  );
+}
+
+function DesktopShortcuts(props: {
+  support: HotkeySupport;
+  error: string | null;
+  onChange(enabled: boolean): void;
+}) {
+  if (props.support === "native") return null;
+  const ready = props.support === "desktopReady";
+  return (
+    <div className="mt-2 space-y-1">
+      {props.support === "manual" ? (
+        <p className="text-amber-200">
+          En esta sesión los atajos no funcionan solos. Créalos en los ajustes de tu escritorio con
+          el comando de la app y <code>--action=toggle-visibility</code>, <code>toggle-pause</code>{" "}
+          o <code>request-suggestion</code>.
+        </p>
+      ) : (
+        <>
+          <p className={ready ? "text-white/50" : "text-amber-200"}>
+            {ready
+              ? "Configurados en GNOME. Puedes cambiarlos en Configuración → Teclado."
+              : "En Wayland los atajos los gestiona GNOME y aún no están configurados."}
+          </p>
+          <button
+            type="button"
+            onClick={() => props.onChange(!ready)}
+            className="rounded bg-white/10 px-2 py-1 hover:bg-white/20"
+          >
+            {ready ? "Quitar atajos de GNOME" : "Configurar atajos en GNOME"}
+          </button>
+        </>
+      )}
+      {props.error && <p className="text-red-200">{props.error}</p>}
+    </div>
   );
 }
 
@@ -112,26 +148,40 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
-                checked={status.capture.requested}
+                checked={status.capture.requested && status.capture.supported}
+                disabled={!status.capture.supported}
                 onChange={(e) => overlay.setCaptureExclusion(e.target.checked)}
               />
               Ocultar el overlay en capturas de pantalla
             </label>
-            <p className="mt-1 text-white/50">
-              Depende del método de captura: no garantiza invisibilidad total.
-            </p>
-            {status.capture.error && <p className="mt-1 text-amber-200">{status.capture.error}</p>}
-            <label className="mt-2 flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={commsMode}
-                onChange={(e) => {
-                  setCommsMode(e.target.checked);
-                  audio.setCommunicationsMode(e.target.checked);
-                }}
-              />
-              Procesamiento de voz de Windows (puede bajar el volumen de otras apps)
-            </label>
+            {status.capture.supported ? (
+              <>
+                <p className="mt-1 text-white/50">
+                  Depende del método de captura: no garantiza invisibilidad total.
+                </p>
+                {status.capture.error && (
+                  <p className="mt-1 text-amber-200">{status.capture.error}</p>
+                )}
+              </>
+            ) : (
+              <p className="mt-1 text-amber-200">
+                Este sistema no permite ocultarlo: los demás verán el overlay si compartes la
+                pantalla completa. Comparte solo una ventana u oculta el overlay.
+              </p>
+            )}
+            {overlay.appInfo?.platform === "windows" && (
+              <label className="mt-2 flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={commsMode}
+                  onChange={(e) => {
+                    setCommsMode(e.target.checked);
+                    audio.setCommunicationsMode(e.target.checked);
+                  }}
+                />
+                Procesamiento de voz de Windows (puede bajar el volumen de otras apps)
+              </label>
+            )}
           </Panel>
           <Panel title="Historial y sistema">
             <ReleasePanel bridge={bridge} />
@@ -150,6 +200,11 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
                 );
               })}
             </ul>
+            <DesktopShortcuts
+              support={status.hotkeySupport}
+              error={overlay.error}
+              onChange={overlay.setDesktopShortcuts}
+            />
           </Panel>
           {overlay.appInfo && (
             <p className="text-white/40">

@@ -24,8 +24,9 @@ import type {
 function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
   return {
     mode: "compact",
-    capture: { requested: true, active: true, error: null },
+    capture: { supported: true, requested: true, active: true, error: null },
     hotkeyFailures: [],
+    hotkeySupport: "native",
     ...overrides,
   };
 }
@@ -97,11 +98,22 @@ function fakeBridge(initial: OverlayStatus) {
   let emitTranscriptionStatus: (s: TranscriptionStatus) => void = () => {};
   let emitSuggestionEvent: (ev: CopilotEvent) => void = () => {};
   const bridge = {
-    appInfo: vi.fn(async () => ({ name: "AI Meeting Copilot", version: "0.1.0" })),
+    appInfo: vi.fn(async () => ({
+      name: "AI Meeting Copilot",
+      version: "0.1.0",
+      platform: "windows",
+    })),
     getStatus: vi.fn(async () => current),
     setMode: vi.fn(async (mode: OverlayMode) => (current = { ...current, mode })),
     setCaptureExclusion: vi.fn(async (excluded: boolean) => {
-      current = { ...current, capture: { requested: excluded, active: excluded, error: null } };
+      current = {
+        ...current,
+        capture: { supported: true, requested: excluded, active: excluded, error: null },
+      };
+      return current;
+    }),
+    setDesktopShortcuts: vi.fn(async (enabled: boolean) => {
+      current = { ...current, hotkeySupport: enabled ? "desktopReady" : "desktopPending" };
       return current;
     }),
     onStatus: vi.fn(async (h: (s: OverlayStatus) => void) => {
@@ -252,7 +264,12 @@ describe("Overlay", () => {
   it("warns when capture exclusion could not be applied", async () => {
     await renderOverlay(
       status({
-        capture: { requested: true, active: false, error: "SetWindowDisplayAffinity failed" },
+        capture: {
+          supported: true,
+          requested: true,
+          active: false,
+          error: "SetWindowDisplayAffinity failed",
+        },
       }),
     );
     expect(screen.getByText("Exclusión no aplicada")).toBeTruthy();
@@ -263,6 +280,49 @@ describe("Overlay", () => {
     fireEvent.click(screen.getByLabelText("Ocultar el overlay en capturas de pantalla"));
     expect(bridge.setCaptureExclusion).toHaveBeenCalledWith(false);
     await screen.findByText("Visible en capturas");
+  });
+
+  it("says the overlay is visible where capture exclusion does not exist", async () => {
+    await renderOverlay(
+      status({
+        mode: "expanded",
+        capture: { supported: false, requested: true, active: false, error: "no disponible" },
+      }),
+    );
+    expect(screen.getByText("Visible en capturas")).toBeTruthy();
+    expect(screen.getByText(/los demás verán el overlay/)).toBeTruthy();
+    const box = screen.getByLabelText<HTMLInputElement>(
+      "Ocultar el overlay en capturas de pantalla",
+    );
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(false);
+  });
+
+  it("sets up and removes the desktop shortcuts on request", async () => {
+    const { bridge } = await renderOverlay(
+      status({ mode: "expanded", hotkeySupport: "desktopPending" }),
+    );
+    expect(bridge.setDesktopShortcuts).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Configurar atajos en GNOME" }));
+    expect(bridge.setDesktopShortcuts).toHaveBeenLastCalledWith(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Quitar atajos de GNOME" }));
+    expect(bridge.setDesktopShortcuts).toHaveBeenLastCalledWith(false);
+    await screen.findByRole("button", { name: "Configurar atajos en GNOME" });
+  });
+
+  it("shows why the desktop shortcuts could not be set up", async () => {
+    const { bridge } = await renderOverlay(
+      status({ mode: "expanded", hotkeySupport: "desktopPending" }),
+    );
+    bridge.setDesktopShortcuts.mockRejectedValueOnce("gsettings falló");
+    fireEvent.click(screen.getByRole("button", { name: "Configurar atajos en GNOME" }));
+    await screen.findByText("gsettings falló");
+  });
+
+  it("explains how to bind the shortcuts by hand on other desktops", async () => {
+    await renderOverlay(status({ mode: "expanded", hotkeySupport: "manual" }));
+    expect(screen.getByText("--action=toggle-visibility")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /GNOME/ })).toBeNull();
   });
 
   it("reports hotkeys that could not be registered", async () => {
@@ -392,6 +452,14 @@ describe("Overlay audio", () => {
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     expect(bridge.setCommunicationsMode).toHaveBeenCalledWith(true);
+  });
+
+  it("hides the Windows voice processing option on other systems", async () => {
+    const fake = fakeBridge(status({ mode: "expanded" }));
+    fake.bridge.appInfo.mockResolvedValue({ name: "x", version: "0.1.0", platform: "linux" });
+    render(<Overlay bridge={fake.bridge as OverlayBridge} />);
+    await screen.findByText("x v0.1.0");
+    expect(screen.queryByLabelText(/Procesamiento de voz de Windows/)).toBeNull();
   });
 
   it("shows command errors non-intrusively", async () => {
