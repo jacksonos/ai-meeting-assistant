@@ -26,10 +26,11 @@ docs/             Arquitectura, ADRs, plan y revisión
 
 ## Linux
 
-- **El overlay se ve al compartir la pantalla completa.** Linux no permite ocultarlo: comparte solo una ventana u oculta el overlay.
+- **El overlay se ve al compartir la pantalla completa**, salvo que instales la extensión de GNOME 50: Expandir → Privacidad → "Instalar extensión de GNOME", y después cierra la sesión y vuelve a entrar ([ADR-023](docs/04-adr/ADR-023-gnome-capture-exclusion.md)).
 - En Wayland, los atajos globales se activan desde Expandir → Atajos → "Configurar atajos en GNOME".
 - `pnpm dev:desktop` usa el audio real. Para simularlo: `COPILOT_AUDIO_BACKEND=synthetic COPILOT_TRANSCRIPTION_BACKEND=synthetic pnpm dev:desktop`.
 - `apps/desktop/scripts/test-linux-audio.sh` prueba la captura con dispositivos virtuales.
+- `apps/desktop/scripts/test-linux-capture.sh` comprueba, en un GNOME aislado, que el overlay no sale al compartir pantalla.
 
 Detalles y límites: [ADR-022](docs/04-adr/ADR-022-linux-support.md).
 

@@ -30,6 +30,7 @@ status: reference
 | [ADR-020](ADR-020-storage-updates-and-release.md)   | Persistencia local SQLite, comprobación de actualizaciones y empaquetado Windows      | **accepted** |
 | [ADR-021](ADR-021-gemini-provider-support.md)       | Soporte para Google Gemini (Live API `gemini-4-live` + LLM SSE, modifica 017, 018)    | **accepted** |
 | [ADR-022](ADR-022-linux-support.md)                 | Soporte para Linux: PulseAudio/PipeWire, XWayland y atajos de GNOME                   | **accepted** |
+| [ADR-023](ADR-023-gnome-capture-exclusion.md)       | Ocultar el overlay al compartir pantalla en GNOME 50, con una extensión opcional      | **accepted** |
 
 ## Plantilla
 
