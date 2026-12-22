@@ -29,7 +29,9 @@ enum BackendKind {
 #[cfg_attr(not(feature = "synthetic-audio"), allow(unused_variables))]
 fn select_backend(env: Option<&str>, gateway_url_set: bool, debug: bool) -> BackendKind {
     #[cfg(feature = "synthetic-audio")]
-    if (debug && env == Some("synthetic")) || (!cfg!(windows) && !gateway_url_set) {
+    if (debug && env == Some("synthetic"))
+        || (!cfg!(any(windows, target_os = "linux")) && !gateway_url_set)
+    {
         return BackendKind::Synthetic;
     }
     BackendKind::Gateway
@@ -171,8 +173,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_defaults_to_gateway_when_env_unset() {
-        if cfg!(windows) {
+    fn defaults_to_gateway_when_env_unset() {
+        if cfg!(any(windows, target_os = "linux")) {
             assert_eq!(select_backend(None, false, true), BackendKind::Gateway);
             assert_eq!(select_backend(None, true, false), BackendKind::Gateway);
         }

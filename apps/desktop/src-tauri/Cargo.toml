@@ -1,7 +1,7 @@
 [package]
 name = "copilot-desktop"
 version = "0.1.0"
-description = "AI Meeting Copilot — Windows desktop runtime"
+description = "AI Meeting Copilot — desktop runtime (Windows, Linux)"
 edition = "2024"
 publish = false
 
@@ -30,6 +30,12 @@ copilot-audio-core = { path = "../crates/audio-core" }
 copilot-contracts = { path = "../../../packages/contracts/rust" }
 copilot-storage = { path = "../crates/storage" }
 copilot-transcription-core = { path = "../crates/transcription-core" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Same version Tauri uses: its window handle is a GTK object.
+gtk = "0.19"
+libpulse-binding = "2.30.1"
+tauri-plugin-single-instance = "2.5.5"
 
 [target."cfg(windows)".dependencies]
 wasapi = "0.28.0"
