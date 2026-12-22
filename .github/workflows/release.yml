@@ -1,4 +1,4 @@
-name: Release (Windows Installers)
+name: Release (Windows and Linux Installers)
 
 on:
   push:
@@ -40,6 +40,45 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-installers
+          path: dist-release/*
+      - name: Attach to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-release/*
+
+  release-linux:
+    name: Build Linux deb & AppImage
+    # Oldest supported Ubuntu: binaries need at least the glibc they were built with.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm contracts:check
+      - run: pnpm test
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libpulse-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm --filter @copilot/desktop tauri build
+      - name: Collect packages and generate SHA256SUMS-linux.txt
+        run: |
+          mkdir -p dist-release
+          find target/release/bundle -type f \( -name '*.deb' -o -name '*.AppImage' \) \
+            -exec cp {} dist-release/ \;
+          cd dist-release
+          sha256sum -- * > SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
           path: dist-release/*
       - name: Attach to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
