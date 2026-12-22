@@ -33,6 +33,9 @@ struct Inner {
 
 pub struct OverlayController {
     inner: Mutex<Inner>,
+    /// Held while capture exclusion is applied and stored, so that the status
+    /// always describes the last call. Never taken while `inner` is held.
+    capture_change: Mutex<()>,
     #[cfg(target_os = "linux")]
     anchor: windows::gtk_overlay::Anchor,
 }
@@ -45,12 +48,14 @@ impl Default for OverlayController {
                 last_visible: OverlayMode::Compact,
                 capture: CaptureStatus {
                     supported: windows::capture::SUPPORTED,
+                    setup: windows::capture::SETUP,
                     requested: true,
                     active: false,
                     error: None,
                 },
                 hotkeys: HotkeySetup::default(),
             }),
+            capture_change: Mutex::new(()),
             #[cfg(target_os = "linux")]
             anchor: windows::gtk_overlay::Anchor::default(),
         }
@@ -91,10 +96,9 @@ impl OverlayController {
             .expect("overlay state poisoned")
             .capture
             .requested;
-        let capture = CaptureStatus::from_result(
-            requested,
-            windows::capture::set_excluded(&window, requested),
-        );
+        #[cfg(target_os = "linux")]
+        windows::gnome_capture::init(app);
+        let capture = windows::capture::apply(&window, requested);
         if let Some(error) = &capture.error {
             eprintln!("capture exclusion not applied: {error}");
         }
@@ -156,12 +160,32 @@ impl OverlayController {
         app: &AppHandle<R>,
         excluded: bool,
     ) -> Result<(), String> {
+        self.change_capture(app, Some(excluded))
+    }
+
+    /// `None` applies the user's current choice again.
+    fn change_capture<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        excluded: Option<bool>,
+    ) -> Result<(), String> {
         let window = main_window(app)?;
-        let capture =
-            CaptureStatus::from_result(excluded, windows::capture::set_excluded(&window, excluded));
-        self.inner.lock().expect("overlay state poisoned").capture = capture;
+        {
+            let _change = self.capture_change.lock().expect("overlay state poisoned");
+            let excluded = excluded.unwrap_or_else(|| self.status().capture.requested);
+            let capture = windows::capture::apply(&window, excluded);
+            self.inner.lock().expect("overlay state poisoned").capture = capture;
+        }
         self.emit(app);
         Ok(())
+    }
+
+    /// Applies the user's choice again after the system support changed.
+    #[cfg(target_os = "linux")]
+    pub fn refresh_capture<R: Runtime>(&self, app: &AppHandle<R>) {
+        if let Err(e) = self.change_capture(app, None) {
+            eprintln!("capture exclusion not refreshed: {e}");
+        }
     }
 
     fn emit<R: Runtime>(&self, app: &AppHandle<R>) {

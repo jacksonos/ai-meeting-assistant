@@ -13,11 +13,11 @@ const PATH_PREFIX: &str =
     "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/ai-meeting-copilot-";
 
 /// Access to the settings store; faked in tests.
-trait Settings {
+pub(crate) trait Settings {
     fn run(&mut self, args: &[&str]) -> Result<String, String>;
 }
 
-struct GSettings;
+pub(crate) struct GSettings;
 
 impl Settings for GSettings {
     fn run(&mut self, args: &[&str]) -> Result<String, String> {
@@ -75,7 +75,7 @@ fn manual() -> HotkeySetup {
     }
 }
 
-fn is_gnome(desktop: &str) -> bool {
+pub(crate) fn is_gnome(desktop: &str) -> bool {
     desktop.split(':').any(|d| d.eq_ignore_ascii_case("gnome"))
 }
 
@@ -139,12 +139,12 @@ fn normalized(accelerator: &str) -> Vec<String> {
 }
 
 /// GVariant text of a string.
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\\', r"\\").replace('\'', r"\'"))
 }
 
 /// Strings of a GVariant text such as `'a'`, `"it's"`, `['a', 'b']` or `@as []`.
-fn parse_strings(text: &str) -> Vec<String> {
+pub(crate) fn parse_strings(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut chars = text.chars();
     while let Some(open) = chars.next() {

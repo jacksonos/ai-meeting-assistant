@@ -29,6 +29,7 @@ export interface OverlayBridge {
   getStatus(): Promise<OverlayStatus>;
   setMode(mode: OverlayMode): Promise<OverlayStatus>;
   setCaptureExclusion(excluded: boolean): Promise<OverlayStatus>;
+  setCaptureExtension(installed: boolean): Promise<OverlayStatus>;
   setDesktopShortcuts(enabled: boolean): Promise<OverlayStatus>;
   onStatus(handler: (status: OverlayStatus) => void): Promise<Unlisten>;
   onHotkey(handler: (action: HotkeyAction) => void): Promise<Unlisten>;
@@ -64,6 +65,7 @@ export const tauriBridge: OverlayBridge = {
   getStatus: () => invoke<OverlayStatus>("get_overlay_status"),
   setMode: (mode) => invoke<OverlayStatus>("set_overlay_mode", { mode }),
   setCaptureExclusion: (excluded) => invoke<OverlayStatus>("set_capture_exclusion", { excluded }),
+  setCaptureExtension: (installed) => invoke<OverlayStatus>("set_capture_extension", { installed }),
   setDesktopShortcuts: (enabled) => invoke<OverlayStatus>("set_desktop_shortcuts", { enabled }),
   onStatus: (handler) => listen<OverlayStatus>("overlay://status", (e) => handler(e.payload)),
   onHotkey: (handler) =>

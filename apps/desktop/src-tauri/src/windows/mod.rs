@@ -4,6 +4,8 @@
 
 pub mod capture;
 #[cfg(target_os = "linux")]
+pub mod gnome_capture;
+#[cfg(target_os = "linux")]
 pub mod gtk_overlay;
 pub mod layout;
 

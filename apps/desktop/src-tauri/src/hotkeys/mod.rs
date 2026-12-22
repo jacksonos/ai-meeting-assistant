@@ -9,7 +9,7 @@
 //! single-instance plugin forwards to the running app (ADR-022).
 
 #[cfg(target_os = "linux")]
-mod gnome;
+pub(crate) mod gnome;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};

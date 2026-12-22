@@ -77,6 +77,27 @@ pub fn set_capture_exclusion(
     Ok(controller.status())
 }
 
+/// Installs (or removes) the GNOME extension that hides the overlay from screen
+/// shares (ADR-023). Only on user request.
+#[tauri::command(async)]
+pub fn set_capture_extension(
+    app: AppHandle,
+    controller: State<'_, OverlayController>,
+    installed: bool,
+) -> Result<OverlayStatus, String> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::windows::gnome_capture::set_installed(installed)?;
+        controller.refresh_capture(&app);
+        Ok(controller.status())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (app, controller, installed);
+        Err("Solo está disponible en GNOME".into())
+    }
+}
+
 #[tauri::command]
 pub fn get_audio_status(audio: State<'_, AudioController>) -> Result<AudioStatus, String> {
     audio.status()

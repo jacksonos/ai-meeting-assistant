@@ -24,7 +24,7 @@ import type {
 function status(overrides: Partial<OverlayStatus> = {}): OverlayStatus {
   return {
     mode: "compact",
-    capture: { supported: true, requested: true, active: true, error: null },
+    capture: { supported: true, setup: "builtIn", requested: true, active: true, error: null },
     hotkeyFailures: [],
     hotkeySupport: "native",
     ...overrides,
@@ -108,8 +108,13 @@ function fakeBridge(initial: OverlayStatus) {
     setCaptureExclusion: vi.fn(async (excluded: boolean) => {
       current = {
         ...current,
-        capture: { supported: true, requested: excluded, active: excluded, error: null },
+        capture: { ...current.capture, requested: excluded, active: excluded },
       };
+      return current;
+    }),
+    setCaptureExtension: vi.fn(async (installed: boolean) => {
+      const setup = installed ? "loginRequired" : "available";
+      current = { ...current, capture: { ...current.capture, setup } };
       return current;
     }),
     setDesktopShortcuts: vi.fn(async (enabled: boolean) => {
@@ -266,6 +271,7 @@ describe("Overlay", () => {
       status({
         capture: {
           supported: true,
+          setup: "builtIn",
           requested: true,
           active: false,
           error: "SetWindowDisplayAffinity failed",
@@ -286,7 +292,13 @@ describe("Overlay", () => {
     await renderOverlay(
       status({
         mode: "expanded",
-        capture: { supported: false, requested: true, active: false, error: "no disponible" },
+        capture: {
+          supported: false,
+          setup: "unavailable",
+          requested: true,
+          active: false,
+          error: null,
+        },
       }),
     );
     expect(screen.getByText("Visible en capturas")).toBeTruthy();
@@ -296,6 +308,28 @@ describe("Overlay", () => {
     );
     expect(box.disabled).toBe(true);
     expect(box.checked).toBe(false);
+    expect(screen.queryByRole("button", { name: /extensión de GNOME/ })).toBeNull();
+  });
+
+  it("installs the GNOME extension on request and never claims to be hidden before login", async () => {
+    const { bridge } = await renderOverlay(
+      status({
+        mode: "expanded",
+        capture: {
+          supported: false,
+          setup: "available",
+          requested: true,
+          active: false,
+          error: null,
+        },
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Instalar extensión de GNOME" }));
+    expect(bridge.setCaptureExtension).toHaveBeenCalledWith(true);
+    await screen.findByText(/Cierra la sesión de Ubuntu/);
+    expect(screen.getByText("Visible en capturas")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Quitar extensión de GNOME" }));
+    expect(bridge.setCaptureExtension).toHaveBeenLastCalledWith(false);
   });
 
   it("sets up and removes the desktop shortcuts on request", async () => {

@@ -78,6 +78,7 @@ pub fn run() {
             commands::get_overlay_status,
             commands::set_overlay_mode,
             commands::set_capture_exclusion,
+            commands::set_capture_extension,
             commands::set_desktop_shortcuts,
             commands::get_audio_status,
             commands::list_audio_devices,

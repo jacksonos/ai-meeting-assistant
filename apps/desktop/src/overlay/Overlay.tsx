@@ -62,6 +62,43 @@ function DesktopShortcuts(props: {
   );
 }
 
+function CaptureExtension(props: {
+  capture: CaptureStatus;
+  error: string | null;
+  onChange(installed: boolean): void;
+}) {
+  const { setup } = props.capture;
+  if (setup === "builtIn" || setup === "unavailable") return null;
+  const add = setup === "available";
+  return (
+    <div className="mt-1 space-y-1">
+      {add && (
+        <p className="text-white/50">
+          Se puede ocultar con una extensión de GNOME, que se instala solo para tu usuario.
+        </p>
+      )}
+      {setup === "loginRequired" && (
+        <p className="text-amber-200">
+          Extensión instalada. Cierra la sesión de Ubuntu y vuelve a entrar para activarla.
+        </p>
+      )}
+      {setup === "unsupported" && (
+        <p className="text-amber-200">
+          La extensión instalada no funciona con este escritorio o versión de GNOME.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => props.onChange(add)}
+        className="rounded bg-white/10 px-2 py-1 hover:bg-white/20"
+      >
+        {add ? "Instalar extensión de GNOME" : "Quitar extensión de GNOME"}
+      </button>
+      {props.error && <p className="text-red-200">{props.error}</p>}
+    </div>
+  );
+}
+
 function IconButton(props: { label: string; onClick(): void; children: string }) {
   return (
     <button
@@ -165,10 +202,15 @@ export function Overlay({ bridge }: { bridge: OverlayBridge }) {
               </>
             ) : (
               <p className="mt-1 text-amber-200">
-                Este sistema no permite ocultarlo: los demás verán el overlay si compartes la
-                pantalla completa. Comparte solo una ventana u oculta el overlay.
+                Ahora no está oculto: los demás verán el overlay si compartes la pantalla completa.
+                Comparte solo una ventana u oculta el overlay.
               </p>
             )}
+            <CaptureExtension
+              capture={status.capture}
+              error={overlay.error}
+              onChange={overlay.setCaptureExtension}
+            />
             {overlay.appInfo?.platform === "windows" && (
               <label className="mt-2 flex items-center gap-2">
                 <input

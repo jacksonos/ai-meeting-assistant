@@ -35,9 +35,17 @@ export type OverlayMode = "compact" | "expanded" | "hidden";
 
 export type HotkeyAction = "toggleVisibility" | "togglePause" | "requestSuggestion";
 
+/**
+ * available / loginRequired / installed: state of the optional GNOME extension
+ * (ADR-023). unsupported: installed, but not for this GNOME. unavailable: this system cannot hide the overlay.
+ */
+export type CaptureSetup =
+  "builtIn" | "unavailable" | "available" | "loginRequired" | "installed" | "unsupported";
+
 export interface CaptureStatus {
-  /** False where the system cannot hide a window from capture (e.g. Linux, ADR-022). */
+  /** False where the system cannot hide a window from capture right now. */
   supported: boolean;
+  setup: CaptureSetup;
   requested: boolean;
   active: boolean;
   error: string | null;
