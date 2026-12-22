@@ -12,6 +12,8 @@ related:
 
 # Overlay e integración con Windows
 
+> En Linux cambian la colocación de la ventana y los atajos, y **no hay exclusión de captura**: ver [ADR-022](../../04-adr/ADR-022-linux-support.md).
+
 ## Estados visuales
 
 | Estado   | Comportamiento                           |
