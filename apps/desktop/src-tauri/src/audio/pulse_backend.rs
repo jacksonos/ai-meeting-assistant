@@ -757,6 +757,7 @@ mod live {
 
     use super::*;
 
+    /// Rate of the tones. Devices may use another one (44.1 kHz on PulseAudio).
     const RATE: u32 = 48_000;
     const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -868,11 +869,12 @@ mod live {
             let mut samples = Vec::new();
             decode_to_f32(&bytes, &self.stream.format(), &mut samples);
             // Left channel only, and only the last half second (steady state).
+            let rate = self.stream.format().sample_rate;
             let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
-            let tail = &left[left.len().saturating_sub(RATE as usize / 2)..];
+            let tail = &left[left.len().saturating_sub(rate as usize / 2)..];
             let (mut re, mut im) = (0.0f64, 0.0f64);
             for (i, v) in tail.iter().enumerate() {
-                let w = std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(RATE);
+                let w = std::f64::consts::TAU * f64::from(hz) * i as f64 / f64::from(rate);
                 re += f64::from(*v) * w.cos();
                 im += f64::from(*v) * w.sin();
             }
@@ -922,14 +924,15 @@ mod live {
         let mut microphone = Capture::start(Channel::Microphone, DeviceSelection::Default);
         let meeting_tone = Tone::play("copilot_speakers", 440.0);
         let voice_tone = Tone::play("copilot_voice", 1_000.0);
-        thread::sleep(Duration::from_secs(2));
-        let heard = [
-            system.amplitude(440.0),
-            system.amplitude(1_000.0),
-            microphone.amplitude(1_000.0),
-        ];
-        println!("system 440 Hz {}, microphone 1 kHz {}", heard[0], heard[2]);
-        assert!(heard[0] > 0.3 && heard[2] > 0.3, "{heard:?}");
+        // PulseAudio's null sinks deliver their first audio up to 2 s late. The
+        // tones have an amplitude of 0.5: less means that audio was lost.
+        let mut heard = [0.0; 2];
+        eventually("each channel hears its own tone", || {
+            thread::sleep(Duration::from_millis(700));
+            heard = [system.amplitude(440.0), microphone.amplitude(1_000.0)];
+            heard.iter().all(|a| *a > 0.45)
+        });
+        println!("system 440 Hz {}, microphone 1 kHz {}", heard[0], heard[1]);
         thread::sleep(Duration::from_secs(1));
         assert!(system.amplitude(1_000.0) < 0.01);
         assert!(microphone.amplitude(440.0) < 0.01);
@@ -942,7 +945,8 @@ mod live {
         thread::sleep(Duration::from_secs(2));
         let rate = (frames(&system) - from) as f64 / at.elapsed().as_secs_f64();
         println!("idle system timeline: {rate:.0} frames/s");
-        assert!((rate / f64::from(RATE) - 1.0).abs() < 0.15, "{rate}");
+        let expected = f64::from(system.stream.format().sample_rate);
+        assert!((rate / expected - 1.0).abs() < 0.15, "{rate}");
 
         // Stopping is quick and clean.
         let at = Instant::now();
