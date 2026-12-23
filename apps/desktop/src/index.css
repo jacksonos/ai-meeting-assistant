@@ -10,3 +10,9 @@ body,
   overflow: hidden;
   font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
 }
+
+/* WebKitGTK (Linux) draws selects with the system look and ignores their CSS
+   background: ask for the dark one, or the white text is unreadable. */
+select {
+  color-scheme: dark;
+}

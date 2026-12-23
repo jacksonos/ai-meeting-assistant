@@ -1,0 +1,8 @@
+{
+  "uuid": "capture-exclusion@ai-meeting-copilot",
+  "name": "AI Meeting Copilot: ocultar al compartir",
+  "description": "Deja el overlay de AI Meeting Copilot fuera de la pantalla compartida.",
+  "shell-version": ["50"],
+  "session-modes": ["user", "unlock-dialog"],
+  "version": 1
+}

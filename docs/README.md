@@ -8,7 +8,7 @@ source: _source/AI_Meeting_Copilot_Architecture_Plan.md
 
 # AI Meeting Copilot — Índice
 
-Aplicación de escritorio para Windows 11 que escucha reuniones (audio del sistema + micrófono), transcribe en streaming, detecta preguntas y propone hasta tres respuestas en un overlay flotante. Procesamiento en cloud; agentes de código (Claude Code, Codex) se ejecutan en local.
+Aplicación de escritorio para Windows 11 y Linux (Ubuntu con GNOME) que escucha reuniones (audio del sistema + micrófono), transcribe en streaming, detecta preguntas y propone hasta tres respuestas en un overlay flotante. Procesamiento en cloud; agentes de código (Claude Code, Codex) se ejecutan en local.
 
 ## Cómo usar esta documentación
 
@@ -93,6 +93,8 @@ docs/
 | [ADR-018](04-adr/ADR-018-ai-gateway-design.md)             | AI Gateway unificado: LLM router (OpenAI/Anthropic), sesiones, `/v1/realtime` y consumo. |
 | [ADR-019](04-adr/ADR-019-suggestion-and-context-engine.md) | Context Engine y Suggestion Engine: detección heurística, 3 alternativas y cancelación.  |
 | [ADR-020](04-adr/ADR-020-storage-updates-and-release.md)   | Persistencia local SQLite (`copilot-storage`), updates seguros y release NSIS/MSI.       |
+| [ADR-022](04-adr/ADR-022-linux-support.md)                 | Linux (Ubuntu con GNOME): PulseAudio/PipeWire, XWayland, atajos de GNOME.                |
+| [ADR-023](04-adr/ADR-023-gnome-capture-exclusion.md)       | GNOME 50: extensión opcional que oculta el overlay al compartir pantalla.                |
 
 Orden de ejecución v1: M0 → M1 → M2 → M3 → M5 → M4 → M7 ([roadmap](05-plan/roadmap.md)).
 

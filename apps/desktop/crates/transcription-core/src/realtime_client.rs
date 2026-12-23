@@ -152,16 +152,34 @@ impl GatewayRealtimeClient {
         let _ = self.tx.try_send(segment);
     }
 
-    pub fn request_suggestion(
+    /// Runs a request to completion. Tauri's async commands call this from a
+    /// Tokio worker, where blocking on another runtime panics, so there it
+    /// waits on a separate thread.
+    fn block_on<T: Send>(
         &self,
-        payload: SuggestionRequestPayload,
-    ) -> Result<Suggestion, String> {
+        request: impl Future<Output = Result<T, String>> + Send,
+    ) -> Result<T, String> {
         let rt = self
             .rt
             .as_ref()
             .ok_or_else(|| "Cliente realtime detenido".to_string())?;
+        if tokio::runtime::Handle::try_current().is_err() {
+            return rt.block_on(request);
+        }
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| rt.block_on(request))
+                .join()
+                .unwrap_or_else(|_| Err("La petición al gateway falló".to_string()))
+        })
+    }
+
+    pub fn request_suggestion(
+        &self,
+        payload: SuggestionRequestPayload,
+    ) -> Result<Suggestion, String> {
         let url = format!("{}/v1/suggestions", self.gateway_url.trim_end_matches('/'));
-        rt.block_on(async {
+        self.block_on(async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -190,15 +208,11 @@ impl GatewayRealtimeClient {
     }
 
     pub fn cancel_suggestion(&self, session_id: &str) -> Result<(), String> {
-        let rt = self
-            .rt
-            .as_ref()
-            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         let url = format!(
             "{}/v1/suggestions/{session_id}/cancel",
             self.gateway_url.trim_end_matches('/')
         );
-        rt.block_on(async {
+        self.block_on(async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -227,15 +241,11 @@ impl GatewayRealtimeClient {
         &self,
         prefs: &SuggestionPreferencesPayload,
     ) -> Result<SuggestionPreferencesPayload, String> {
-        let rt = self
-            .rt
-            .as_ref()
-            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         let url = format!(
             "{}/v1/suggestions/preferences",
             self.gateway_url.trim_end_matches('/')
         );
-        rt.block_on(async {
+        self.block_on(async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -264,12 +274,8 @@ impl GatewayRealtimeClient {
     }
 
     pub fn list_models(&self) -> Result<ModelsResponse, String> {
-        let rt = self
-            .rt
-            .as_ref()
-            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         let url = format!("{}/v1/models", self.gateway_url.trim_end_matches('/'));
-        rt.block_on(async {
+        self.block_on(async {
             let token = resolve_bearer(
                 &self.http,
                 &self.gateway_url,
@@ -300,17 +306,13 @@ impl GatewayRealtimeClient {
         &self,
         manifest_url: &str,
     ) -> Result<(String, Option<String>, Option<String>), String> {
-        let rt = self
-            .rt
-            .as_ref()
-            .ok_or_else(|| "Cliente realtime detenido".to_string())?;
         #[derive(Deserialize)]
         struct Manifest {
             version: String,
             url: Option<String>,
             notes: Option<String>,
         }
-        rt.block_on(async {
+        self.block_on(async {
             let resp = self
                 .http
                 .get(manifest_url)
@@ -478,6 +480,14 @@ async fn run_forwarder(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn requests_from_an_async_context_fail_without_panicking() {
+        // Nothing listens on port 1: the call must return an error, not panic.
+        let client = GatewayRealtimeClient::new("http://127.0.0.1:1", Some("t".into()), None);
+        assert!(client.list_models().is_err());
+        assert!(client.cancel_suggestion("s1").is_err());
+    }
     use copilot_contracts::TranscriptSource;
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_hdr_async;

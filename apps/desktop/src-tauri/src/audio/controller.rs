@@ -47,9 +47,9 @@
 //!
 //! # Backend selection
 //!
-//! Windows: WASAPI. Debug builds with the `synthetic-audio` feature (off by
+//! Windows: WASAPI. Linux: PulseAudio API (ADR-022). Debug builds with the `synthetic-audio` feature (off by
 //! default; `pnpm dev:desktop` enables it) and `COPILOT_AUDIO_BACKEND=synthetic`:
-//! `FakeBackend` with speech-like audio. Non-Windows: synthetic when the
+//! `FakeBackend` with speech-like audio. Other systems: synthetic when the
 //! feature is enabled, otherwise audio is unavailable and commands return an error.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -71,21 +71,25 @@ const UNAVAILABLE: &str = "audio no disponible en esta plataforma";
 enum BackendKind {
     #[cfg(windows)]
     Wasapi,
+    #[cfg(target_os = "linux")]
+    Pulse,
     #[cfg(feature = "synthetic-audio")]
     Synthetic,
 }
 
 /// Pure selection logic. `env` is the value of `COPILOT_AUDIO_BACKEND`.
-/// `None` means no backend exists in this build (non-Windows, no feature).
+/// `None` means no backend exists in this build (unsupported system, no feature).
 #[cfg_attr(not(feature = "synthetic-audio"), allow(unused_variables))]
 fn select_backend(env: Option<&str>, debug: bool) -> Option<BackendKind> {
     #[cfg(feature = "synthetic-audio")]
-    if !cfg!(windows) || (debug && env == Some("synthetic")) {
+    if !cfg!(any(windows, target_os = "linux")) || (debug && env == Some("synthetic")) {
         return Some(BackendKind::Synthetic);
     }
     #[cfg(windows)]
     return Some(BackendKind::Wasapi);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return Some(BackendKind::Pulse);
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }
 
@@ -98,6 +102,8 @@ fn make_backend(kind: BackendKind, comms: &Arc<AtomicBool>) -> Box<dyn CaptureBa
         BackendKind::Wasapi => Box::new(super::wasapi_backend::WasapiBackend::with_shared_flag(
             Arc::clone(comms),
         )),
+        #[cfg(target_os = "linux")]
+        BackendKind::Pulse => Box::new(super::pulse_backend::PulseBackend::default()),
         #[cfg(feature = "synthetic-audio")]
         BackendKind::Synthetic => {
             use copilot_audio_core::testing::{FakeBackend, Waveform};
@@ -141,7 +147,12 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Default for AudioController {
     fn default() -> Self {
         let env = std::env::var("COPILOT_AUDIO_BACKEND").ok();
-        let kind = select_backend(env.as_deref(), cfg!(debug_assertions));
+        Self::with_backend(select_backend(env.as_deref(), cfg!(debug_assertions)))
+    }
+}
+
+impl AudioController {
+    fn with_backend(kind: Option<BackendKind>) -> Self {
         let communications_mode = Arc::new(AtomicBool::new(false));
         let engine = kind.map(|k| {
             Arc::new(AudioEngine::new(
@@ -161,9 +172,7 @@ impl Default for AudioController {
             }),
         }
     }
-}
 
-impl AudioController {
     /// Connects the engine callbacks to the main window. Call once in setup.
     pub fn init(&self, app: &AppHandle) {
         *lock(&self.app) = Some(app.clone());
@@ -322,7 +331,17 @@ mod tests {
         );
     }
 
-    #[cfg(all(windows, feature = "synthetic-audio"))]
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_defaults_to_pulse() {
+        assert_eq!(select_backend(None, true), Some(BackendKind::Pulse));
+        assert_eq!(
+            select_backend(Some("synthetic"), false),
+            Some(BackendKind::Pulse)
+        );
+    }
+
+    #[cfg(feature = "synthetic-audio")]
     #[test]
     fn synthetic_only_in_debug_with_env() {
         assert_eq!(
@@ -351,7 +370,8 @@ mod tests {
     #[cfg(feature = "synthetic-audio")]
     #[test]
     fn communications_mode_never_blocks_or_rejects() {
-        let c = AudioController::default();
+        // Never the platform backend: a unit test must not open a real microphone.
+        let c = AudioController::with_backend(Some(BackendKind::Synthetic));
         assert!(c.set_communications_mode(true).is_ok());
         c.start_listening().unwrap();
         assert!(c.set_communications_mode(false).is_ok());

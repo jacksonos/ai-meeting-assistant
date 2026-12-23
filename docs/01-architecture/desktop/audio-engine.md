@@ -12,6 +12,8 @@ related:
 
 # Audio Engine
 
+> En Linux, el backend usa la API de PulseAudio (también sobre PipeWire): ver [ADR-022](../../04-adr/ADR-022-linux-support.md). El resto del motor es común.
+
 WASAPI desde Rust, con dos fuentes independientes:
 
 1. **System Audio — WASAPI Loopback:** audio reproducido por el dispositivo de salida (la reunión).

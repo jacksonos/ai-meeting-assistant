@@ -35,7 +35,17 @@ export type OverlayMode = "compact" | "expanded" | "hidden";
 
 export type HotkeyAction = "toggleVisibility" | "togglePause" | "requestSuggestion";
 
+/**
+ * available / loginRequired / installed: state of the optional GNOME extension
+ * (ADR-023). unsupported: installed, but not for this GNOME. unavailable: this system cannot hide the overlay.
+ */
+export type CaptureSetup =
+  "builtIn" | "unavailable" | "available" | "loginRequired" | "installed" | "unsupported";
+
 export interface CaptureStatus {
+  /** False where the system cannot hide a window from capture right now. */
+  supported: boolean;
+  setup: CaptureSetup;
   requested: boolean;
   active: boolean;
   error: string | null;
@@ -47,15 +57,24 @@ export interface HotkeyFailure {
   reason: string;
 }
 
+/**
+ * native: registered by the app. desktopPending / desktopReady: owned by the
+ * desktop settings (GNOME on Wayland). manual: the user must bind them.
+ */
+export type HotkeySupport = "native" | "desktopPending" | "desktopReady" | "manual";
+
 export interface OverlayStatus {
   mode: OverlayMode;
   capture: CaptureStatus;
   hotkeyFailures: HotkeyFailure[];
+  hotkeySupport: HotkeySupport;
 }
 
 export interface AppInfo {
   name: string;
   version: string;
+  /** Rust's `std::env::consts::OS`: "windows", "linux"… */
+  platform: string;
 }
 
 /** Defaults from ADR-014, shown in the UI. Source of truth: src-tauri/src/hotkeys. */

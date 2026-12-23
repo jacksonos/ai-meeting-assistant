@@ -13,14 +13,14 @@ El producto es un **copiloto de baja latencia**, no un agente autónomo pesado. 
 
 ## Decisiones de producto
 
-| Decisión          | Definición                        |
-| ----------------- | --------------------------------- |
-| Sistema operativo | Windows 11                        |
-| Captura de audio  | Audio del sistema + micrófono     |
-| Procesamiento     | Cloud                             |
-| Integración IA    | APIs + agentes CLI                |
-| Screen sharing    | Exclusión de capturas compatibles |
-| Alcance           | Professional                      |
+| Decisión          | Definición                                                                   |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Sistema operativo | Windows 11; Ubuntu con GNOME ([ADR-022](../04-adr/ADR-022-linux-support.md)) |
+| Captura de audio  | Audio del sistema + micrófono                                                |
+| Procesamiento     | Cloud                                                                        |
+| Integración IA    | APIs + agentes CLI                                                           |
+| Screen sharing    | Exclusión de capturas compatibles                                            |
+| Alcance           | Professional                                                                 |
 
 ## Requisitos principales
 

@@ -10,6 +10,8 @@ export interface OverlayState {
   error: string | null;
   setMode(mode: OverlayMode): void;
   setCaptureExclusion(excluded: boolean): void;
+  setCaptureExtension(installed: boolean): void;
+  setDesktopShortcuts(enabled: boolean): void;
 }
 
 export function useOverlay(bridge: OverlayBridge): OverlayState {
@@ -49,6 +51,29 @@ export function useOverlay(bridge: OverlayBridge): OverlayState {
     (excluded: boolean) => void bridge.setCaptureExclusion(excluded).then(setStatus, fail),
     [bridge, fail],
   );
+  const setCaptureExtension = useCallback(
+    (installed: boolean) => {
+      setError(null);
+      bridge.setCaptureExtension(installed).then(setStatus, fail);
+    },
+    [bridge, fail],
+  );
+  const setDesktopShortcuts = useCallback(
+    (enabled: boolean) => {
+      setError(null);
+      bridge.setDesktopShortcuts(enabled).then(setStatus, fail);
+    },
+    [bridge, fail],
+  );
 
-  return { status, appInfo, suggestionRequests, error, setMode, setCaptureExclusion };
+  return {
+    status,
+    appInfo,
+    suggestionRequests,
+    error,
+    setMode,
+    setCaptureExclusion,
+    setCaptureExtension,
+    setDesktopShortcuts,
+  };
 }

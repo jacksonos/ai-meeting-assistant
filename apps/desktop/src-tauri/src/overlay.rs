@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 
-use crate::hotkeys::HotkeyFailure;
+use crate::hotkeys::{HotkeyFailure, HotkeySetup, HotkeySupport};
 use crate::windows::{self, OverlayMode, capture::CaptureStatus};
 
 pub const MAIN_WINDOW: &str = "main";
@@ -20,6 +20,7 @@ pub struct OverlayStatus {
     pub mode: OverlayMode,
     pub capture: CaptureStatus,
     pub hotkey_failures: Vec<HotkeyFailure>,
+    pub hotkey_support: HotkeySupport,
 }
 
 struct Inner {
@@ -27,11 +28,16 @@ struct Inner {
     /// Mode to restore when the overlay is shown again.
     last_visible: OverlayMode,
     capture: CaptureStatus,
-    hotkey_failures: Vec<HotkeyFailure>,
+    hotkeys: HotkeySetup,
 }
 
 pub struct OverlayController {
     inner: Mutex<Inner>,
+    /// Held while capture exclusion is applied and stored, so that the status
+    /// always describes the last call. Never taken while `inner` is held.
+    capture_change: Mutex<()>,
+    #[cfg(target_os = "linux")]
+    anchor: windows::gtk_overlay::Anchor,
 }
 
 impl Default for OverlayController {
@@ -41,12 +47,17 @@ impl Default for OverlayController {
                 mode: OverlayMode::Hidden,
                 last_visible: OverlayMode::Compact,
                 capture: CaptureStatus {
+                    supported: windows::capture::SUPPORTED,
+                    setup: windows::capture::SETUP,
                     requested: true,
                     active: false,
                     error: None,
                 },
-                hotkey_failures: Vec::new(),
+                hotkeys: HotkeySetup::default(),
             }),
+            capture_change: Mutex::new(()),
+            #[cfg(target_os = "linux")]
+            anchor: windows::gtk_overlay::Anchor::default(),
         }
     }
 }
@@ -70,7 +81,8 @@ impl OverlayController {
         OverlayStatus {
             mode: inner.mode,
             capture: inner.capture.clone(),
-            hotkey_failures: inner.hotkey_failures.clone(),
+            hotkey_failures: inner.hotkeys.failures.clone(),
+            hotkey_support: inner.hotkeys.support,
         }
     }
 
@@ -84,27 +96,20 @@ impl OverlayController {
             .expect("overlay state poisoned")
             .capture
             .requested;
-        let capture = CaptureStatus::from_result(
-            requested,
-            windows::capture::set_excluded(&window, requested),
-        );
+        #[cfg(target_os = "linux")]
+        windows::gnome_capture::init(app);
+        let capture = windows::capture::apply(&window, requested);
         if let Some(error) = &capture.error {
             eprintln!("capture exclusion not applied: {error}");
         }
         self.inner.lock().expect("overlay state poisoned").capture = capture;
+        #[cfg(not(target_os = "linux"))]
         windows::place_top_right(&window).map_err(|e| e.to_string())?;
         self.set_mode(app, OverlayMode::Compact)
     }
 
-    pub fn set_hotkey_failures<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        failures: Vec<HotkeyFailure>,
-    ) {
-        self.inner
-            .lock()
-            .expect("overlay state poisoned")
-            .hotkey_failures = failures;
+    pub fn set_hotkeys<R: Runtime>(&self, app: &AppHandle<R>, setup: HotkeySetup) {
+        self.inner.lock().expect("overlay state poisoned").hotkeys = setup;
         self.emit(app);
     }
 
@@ -114,7 +119,10 @@ impl OverlayController {
         mode: OverlayMode,
     ) -> Result<(), String> {
         let window = main_window(app)?;
+        #[cfg(not(target_os = "linux"))]
         windows::apply_mode(&window, mode).map_err(|e| e.to_string())?;
+        #[cfg(target_os = "linux")]
+        windows::gtk_overlay::apply_mode(&window, mode, &self.anchor).map_err(|e| e.to_string())?;
         {
             let mut inner = self.inner.lock().expect("overlay state poisoned");
             inner.mode = mode;
@@ -152,12 +160,32 @@ impl OverlayController {
         app: &AppHandle<R>,
         excluded: bool,
     ) -> Result<(), String> {
+        self.change_capture(app, Some(excluded))
+    }
+
+    /// `None` applies the user's current choice again.
+    fn change_capture<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        excluded: Option<bool>,
+    ) -> Result<(), String> {
         let window = main_window(app)?;
-        let capture =
-            CaptureStatus::from_result(excluded, windows::capture::set_excluded(&window, excluded));
-        self.inner.lock().expect("overlay state poisoned").capture = capture;
+        {
+            let _change = self.capture_change.lock().expect("overlay state poisoned");
+            let excluded = excluded.unwrap_or_else(|| self.status().capture.requested);
+            let capture = windows::capture::apply(&window, excluded);
+            self.inner.lock().expect("overlay state poisoned").capture = capture;
+        }
         self.emit(app);
         Ok(())
+    }
+
+    /// Applies the user's choice again after the system support changed.
+    #[cfg(target_os = "linux")]
+    pub fn refresh_capture<R: Runtime>(&self, app: &AppHandle<R>) {
+        if let Err(e) = self.change_capture(app, None) {
+            eprintln!("capture exclusion not refreshed: {e}");
+        }
     }
 
     fn emit<R: Runtime>(&self, app: &AppHandle<R>) {

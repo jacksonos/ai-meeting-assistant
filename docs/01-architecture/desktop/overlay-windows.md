@@ -12,6 +12,8 @@ related:
 
 # Overlay e integración con Windows
 
+> En Linux cambian la colocación de la ventana y los atajos, ver [ADR-022](../../04-adr/ADR-022-linux-support.md). La exclusión de captura necesita una extensión opcional de GNOME: ver [ADR-023](../../04-adr/ADR-023-gnome-capture-exclusion.md).
+
 ## Estados visuales
 
 | Estado   | Comportamiento                           |

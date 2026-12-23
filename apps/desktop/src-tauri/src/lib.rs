@@ -5,6 +5,8 @@
 mod audio;
 mod commands;
 mod hotkeys;
+#[cfg(target_os = "linux")]
+mod linux;
 mod overlay;
 mod storage;
 mod suggestions;
@@ -21,7 +23,17 @@ use transcription::TranscriptionController;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    #[cfg(target_os = "linux")]
+    linux::use_xwayland();
+
+    let builder = tauri::Builder::default();
+    // Must be the first plugin: a second launch only forwards its arguments.
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        hotkeys::handle_second_launch(app, &args);
+    }));
+
+    builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(OverlayController::default())
         .manage(AudioController::default())
@@ -29,6 +41,13 @@ pub fn run() {
         .manage(SuggestionController::default())
         .manage(StorageController::default())
         .setup(|app| {
+            // A desktop shortcut other than "show" must not start the app.
+            #[cfg(target_os = "linux")]
+            if hotkeys::action_from_args(std::env::args())
+                .is_some_and(|a| a != hotkeys::HotkeyAction::ToggleVisibility)
+            {
+                std::process::exit(0);
+            }
             let handle = app.handle();
             let controller = app.state::<OverlayController>();
             controller.init(handle)?;
@@ -44,14 +63,14 @@ pub fn run() {
                 &app.state::<SuggestionController>(),
             );
             app.state::<AudioController>().init(handle);
-            let failures = hotkeys::register_defaults(handle);
-            for failure in &failures {
+            let setup = hotkeys::setup(handle);
+            for failure in &setup.failures {
                 eprintln!(
                     "hotkey {} not registered: {}",
                     failure.accelerator, failure.reason
                 );
             }
-            controller.set_hotkey_failures(handle, failures);
+            controller.set_hotkeys(handle, setup);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -59,6 +78,8 @@ pub fn run() {
             commands::get_overlay_status,
             commands::set_overlay_mode,
             commands::set_capture_exclusion,
+            commands::set_capture_extension,
+            commands::set_desktop_shortcuts,
             commands::get_audio_status,
             commands::list_audio_devices,
             commands::start_listening,
